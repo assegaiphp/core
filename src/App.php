@@ -635,6 +635,9 @@ class App implements AppInterface
 
     private function activeDevelopmentReload(): ?ReloadState
     {
+        if ($this->developmentReload === null) {
+            return null;
+        }
         return Environment::isDev() || Environment::isLocal() || Environment::isTest()
             ? $this->developmentReload
             : null;
