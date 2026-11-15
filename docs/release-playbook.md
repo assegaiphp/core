@@ -2,8 +2,9 @@
 
 This document explains how we should organize AssegaiPHP releases.
 
-Every first-party module shares the same major and minor version (`A.B` in
-`A.B.X`). Only patch versions may differ. Coordinate every module and the
+Every framework release-train module shares the same major and minor (`A.B` in
+`A.B.X`); patch versions may differ. Preserve and coordinate the pre-existing
+streams through the reviewed version matrix. Coordinate every module and the
 AssegaiPHP Website documentation protocol before a major/minor release. See
 [Versioning Strategy](./versioning-strategy.md) for the mandatory inventory and
 readiness checks. Missing module or Website readiness blocks the release.
@@ -117,6 +118,22 @@ The important rule is simple:
 
 ## Milestone workflow
 
+### Assess requests before accepting a new baseline
+
+For a request from another project or task:
+
+- reproduce the blocker on the released versions and inspect supported contracts
+- exhaust sound compatible solutions before requesting an upstream change
+- identify the smallest necessary change and its compatibility/version impact
+- explain the full release effort to the requesting owner before proposing a bump:
+  module/legacy-stream coordination, constraints and locks, verification and CI,
+  Website versioned docs/archives, upgrade guidance, advisor entry and article
+- involve Core, Console, Website and affected module owners at intake
+- distinguish local implementation evidence from coordinated release readiness
+
+The requesting task does not grant publishing authority. Keep internal task
+conversations out of public release material.
+
 ### 1. Define the milestone before the work spreads
 
 For each milestone, write down:
@@ -182,7 +199,7 @@ Before Andrew tags any module in a major/minor release, make sure these are done
 - upgrade notes are written if needed
 - updates advisor entry is prepared if the release changes user-facing behavior
 - version number and tag are agreed
-- every first-party module has the agreed `A.B`, planned dependent constraints
+- every module matches its reviewed framework/legacy version stream and planned constraints
   and an owner-confirmed readiness result, including unchanged modules
 - the AssegaiPHP Website owner has verified the versioned docs, release article,
   upgrade path and updates-advisor preparation under Website's protocol
@@ -297,8 +314,9 @@ Before each milestone release, confirm the versioning story is coherent:
 
 - `assegaiphp/core` is the framework version users should think of as the Assegai version
 - `assegaiphp/console` is the CLI version
-- every first-party module must share the same major and minor release line;
-  patch versions may differ, with no implicit exceptions for small or 1.x modules
+- every framework module must share the same major and minor; mapped legacy
+  streams remain coordinated and patch versions may differ. No new implicit
+  exceptions are allowed for small or unchanged modules
 - `assegai version` and `assegai info` should report the running CLI version and the target app's Assegai version correctly
 
 See [Versioning Strategy](./versioning-strategy.md) for the detailed policy.

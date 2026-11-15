@@ -5,7 +5,8 @@ This document explains how we should talk about versions across AssegaiPHP.
 The main goal is simple:
 
 - users should have one clear answer to "what version of Assegai am I on?"
-- every first-party module shares the same major and minor release line
+- every framework release-train module shares the same major and minor line,
+  with pre-existing version streams coordinated through the reviewed matrix
 - the CLI should report version information in a way that matches reality
 
 ## The problem
@@ -72,13 +73,17 @@ That means:
 
 ## The rule for milestone releases
 
-All first-party libraries, modules, Console and Starter share the same `A.B` in
-`A.B.X`. Changing either `A` or `B` requires a coordinated release across every
-module, including modules with no runtime changes. Patch versions may differ.
+Framework modules, Console and Starter share the same `A.B` in `A.B.X`.
+Changing either `A` or `B` requires a coordinated release across the complete
+release train, including modules with no runtime changes. Patch versions may differ.
 
-Andrew stated this rule on 15 November 2026. Historical independent versions,
-small package size and absence from a milestone's feature list grant no exception.
-An individual repository cannot advance the shared major or minor on its own.
+Preserve the established pre-framework version streams. RabbitMQ and Beanstalkd
+were already released at `1.x`; their own minor advances with the framework
+milestone. Attributes remains the existing compatible stable dependency. Their
+numbers do not move Assegai itself to `1.x`. These relationships are explicit
+in the canonical release matrix; package size and absence from a feature list
+grant no additional exception. An individual repository cannot advance the
+framework release line on its own.
 
 Examples:
 
@@ -89,15 +94,34 @@ Examples:
 - likely `1.0.0+` = application runtime contexts and scheduling
 - `1.0.0` = confidence release
 
-For example, a coordinated `0.11.x` line requires every first-party module on
-`0.11.x`; Core `0.11.0` with ORM `0.10.2` is an incomplete transition. A shared
-line can contain Core `0.11.1` and ORM `0.11.3` because their major and minor agree.
+For example, Core `0.11.0` with ORM `0.10.2` is an incomplete transition. Core
+`0.11.1` and ORM `0.11.3` share the correct line. The established stream mapping is:
+
+| Framework modules | RabbitMQ and Beanstalkd | Compatible Attributes line |
+| --- | --- | --- |
+| `0.9.x` | `1.0.x` | `1.0.x` |
+| `0.10.x` | `1.1.x` | `1.0.x` |
+| `0.11.x` | `1.2.x` | `1.0.x` |
+
+The first two rows are published precedent; the last carries that coordination
+forward for the `0.11` correction. Core's
+[0.9 manifest](https://github.com/assegaiphp/core/blob/0.9.0/composer.json) and
+[0.10 manifest](https://github.com/assegaiphp/core/blob/0.10.0/composer.json)
+show synchronized helpers with Attributes `^1.0`. The adapters'
+[RabbitMQ 1.1 notes](https://github.com/assegaiphp/rabbitmq/blob/1.1.0/docs/releases/1.1.0.md)
+and [Beanstalkd 1.1 notes](https://github.com/assegaiphp/beanstalkd/blob/1.1.0/docs/releases/1.1.0.md)
+document the Common `0.9` to `0.10` transition. Preserve this history when planning
+the next release; do not infer a new framework major from another package's number.
 
 ## Module coverage
 
 The canonical membership is [framework-modules.json](../meta/framework-modules.json).
 It accounts for Attributes, Auth, Beanstalkd, CMS, Collections, Common, Console,
-Core, Events, Forms, ORM, RabbitMQ, Starter, Util and Validation. Verify it against
+Core, Events, Forms, ORM, RabbitMQ, Starter, Util and Validation. Each module has
+an explicit `framework`, `legacy-coordinated` or `stable-dependency` policy.
+`releaseLines` maps the pre-existing streams for each reviewed framework line;
+all `framework` entries use that framework line. Unknown lines and unclassified
+modules block readiness. Verify the membership against
 the active repository and published vendor catalogs for each release. New modules
 must be included before their first publication; an unknown package requires
 explicit classification rather than automatic exclusion.
@@ -113,16 +137,18 @@ Patch releases may ship independently within the agreed `A.B`:
 - keep repo health metadata honest
 - update the framework packages that depend on them when a new version becomes the expected baseline
 
-Existing version drift must be reported to Andrew with the exact published
-versions and constraints. Agree the correction and shared target before changing
-versions. Preserve published tags and releases; do not invent exceptions,
-relabel history, downgrade dependencies or claim the transition is complete.
+Existing version drift must be reported with exact published versions and
+constraints and checked against release history. Preserve published tags and
+releases; do not invent exceptions, relabel history, downgrade dependencies or
+claim the transition is complete. The historical Attributes `10.1` tag remains
+intact; the reviewed compatible `1.0` dependency stream is selected explicitly.
 
 ## What to do before each milestone release
 
 Before tagging a milestone release:
 
-1. Agree the shared target `A.B` with Andrew and coordinate every module owner.
+1. Check the preceding releases, agree the framework target `A.B` and its mapped
+   legacy streams with Andrew, and coordinate every module owner.
 2. Record every module's current published version, planned version, dependent
    constraints, checks, release notes and owner readiness. Include unchanged
    modules; an unaccounted module blocks the major/minor release.
@@ -130,9 +156,9 @@ Before tagging a milestone release:
    readiness. Prepare versioned guides, upgrade notes, the updates-advisor path,
    release article and relevant navigation/search checks for shipped behavior.
 4. Verify the complete dependency plan and Console's version/update reporting.
-   A compatibility table that permits different `A.B` values does not satisfy
-   the shared release rule. Unpublished target packages must not become live
-   installation recommendations.
+   Every framework module must use the target `A.B`; pre-existing streams must
+   match the reviewed canonical matrix and remain part of the same coordinated
+   readiness checks. Unpublished targets must not become live recommendations.
 5. Verify package checks and Website preparation before the first release tag.
    Andrew owns release branches, tags and releases; repository publishing still
    requires its separately scoped authorization.
