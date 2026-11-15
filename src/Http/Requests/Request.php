@@ -9,6 +9,7 @@ use Assegai\Core\Config;
 use Assegai\Core\Enumerations\Http\ContentType;
 use Assegai\Core\Enumerations\Http\RequestMethod;
 use Assegai\Core\Exceptions\Http\HttpException;
+use Assegai\Core\Exceptions\Http\BadRequestException;
 use Assegai\Core\Exceptions\Http\NotImplementedException;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Injector;
@@ -150,7 +151,8 @@ class Request implements RequestInterface
 
         $this->scheme = $this->resolveScheme($scheme);
         $this->host = $this->resolveHostName($host);
-        $this->path = is_string($path) && $path !== '' ? $path : '/';
+        // REQUEST_URI is encoded; the legacy query fallback was already decoded by PHP.
+        $this->path = $hasRequestUri ? self::pathFromUri($this->uri) : ($path ?: '/');
         $queryData = $this->queryData;
         unset($queryData['path']);
         $this->query = new RequestQuery((string)($this->serverData['QUERY_STRING'] ?? ''), $queryData);
@@ -644,6 +646,20 @@ class Request implements RequestInterface
     public function getPath(): string
     {
         return $this->path ?? ($this->serverData['PATH_INFO'] ?? '/');
+    }
+
+    /** Decode the URI path exactly once, preserving literal plus signs and the original URI. */
+    public static function pathFromUri(string $uri): string
+    {
+        $path = parse_url($uri, PHP_URL_PATH);
+        if ($path === false || preg_match('/[\x00-\x1f\x7f]/', $uri)) {
+            throw new BadRequestException('Invalid request URI.');
+        }
+        $decoded = rawurldecode(is_string($path) && $path !== '' ? $path : '/');
+        if (preg_match('/[\x00-\x1f\x7f]/', $decoded)) {
+            throw new BadRequestException('Invalid request path.');
+        }
+        return $decoded;
     }
 
     /**
