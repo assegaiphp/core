@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "modules": {
+    "assegaiphp/attributes": {"repository": "assegaiphp/attributes", "directory": "attributes", "kind": "library"},
+    "assegaiphp/auth": {"repository": "assegaiphp/auth", "directory": "auth", "kind": "library"},
+    "assegaiphp/beanstalkd": {"repository": "assegaiphp/beanstalkd", "directory": "beanstalkd", "kind": "library"},
+    "assegaiphp/cms": {"repository": "assegaiphp/cms", "directory": "cms", "kind": "library"},
+    "assegaiphp/collections": {"repository": "assegaiphp/collections", "directory": "collections", "kind": "library"},
+    "assegaiphp/common": {"repository": "assegaiphp/common", "directory": "common", "kind": "library"},
+    "assegaiphp/console": {"repository": "assegaiphp/console", "directory": "console", "kind": "library"},
+    "assegaiphp/core": {"repository": "assegaiphp/core", "directory": "core", "kind": "library"},
+    "assegaiphp/events": {"repository": "assegaiphp/events", "directory": "events", "kind": "library"},
+    "assegaiphp/forms": {"repository": "assegaiphp/forms", "directory": "forms", "kind": "library"},
+    "assegaiphp/orm": {"repository": "assegaiphp/orm", "directory": "orm", "kind": "library"},
+    "assegaiphp/rabbitmq": {"repository": "assegaiphp/rabbitmq", "directory": "rabbitmq", "kind": "library"},
+    "assegaiphp/starter": {"repository": "assegaiphp/starter", "directory": "starter", "kind": "project"},
+    "assegaiphp/util": {"repository": "assegaiphp/util", "directory": "util", "kind": "library"},
+    "assegaiphp/validation": {"repository": "assegaiphp/validation", "directory": "validation", "kind": "library"}
+  },
+  "consumers": {
+    "assegaiphp/website": {"repository": "assegaiphp/website-v3", "directory": "website-v3", "kind": "website"}
+  },
+  "retired": {
+    "assegaiphp/assegai": {"reason": "obsolete"},
+    "assegaiphp/cli": {"reason": "abandoned"}
+  }
+}
