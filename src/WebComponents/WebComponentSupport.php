@@ -4,6 +4,8 @@ namespace Assegai\Core\WebComponents;
 
 use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\Util\Paths;
+use Assegai\Core\Development\ReloadScript;
+use Assegai\Core\Development\ReloadState;
 
 /**
  * Shared helpers for server-rendered Web Components.
@@ -40,10 +42,12 @@ final class WebComponentSupport
      */
     public static function renderBundleTag(?string $workingDirectory = null): string
     {
-        return self::bundleTag(self::getBundleUrl($workingDirectory));
+        $url = self::getBundleUrl($workingDirectory);
+        $stylesheet = $url === null ? null : self::development($workingDirectory)?->options->initial->stylesheetUrl($url);
+        return self::bundleTag($url, $stylesheet);
     }
 
-    private static function bundleTag(?string $bundleUrl): string
+    private static function bundleTag(?string $bundleUrl, ?string $stylesheet = null): string
     {
         if ($bundleUrl === null) {
             return '';
@@ -51,7 +55,9 @@ final class WebComponentSupport
 
         $escapedUrl = htmlspecialchars($bundleUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-        return "<script type=\"module\" src=\"$escapedUrl\"></script>";
+        $styles = $stylesheet === null ? '' : '<link rel="stylesheet" href="'
+            . htmlspecialchars($stylesheet, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">' . PHP_EOL;
+        return $styles . "<script type=\"module\" src=\"$escapedUrl\"></script>";
     }
 
     /**
@@ -59,10 +65,9 @@ final class WebComponentSupport
      */
     public static function renderRuntimeTags(?string $workingDirectory = null): string
     {
-        $configuration = self::getConfiguration($workingDirectory);
         $tags = array_filter([
-            self::bundleTag($configuration->getBundleUrl()),
-            self::hotReloadTag($configuration->getHotReloadState()),
+            self::renderBundleTag($workingDirectory),
+            self::renderHotReloadTag($workingDirectory),
         ]);
 
         return implode(PHP_EOL, $tags);
@@ -81,7 +86,21 @@ final class WebComponentSupport
      */
     public static function renderHotReloadTag(?string $workingDirectory = null): string
     {
-        return self::hotReloadTag(self::getConfiguration($workingDirectory)->getHotReloadState());
+        $configuration = self::getConfiguration($workingDirectory);
+        if ($development = self::development($workingDirectory)) {
+            return $configuration->isHotReloadEnabled() ? ReloadScript::render($development->options) : '';
+        }
+        return self::hotReloadTag($configuration->getHotReloadState());
+    }
+
+    private static function development(?string $workingDirectory): ?ReloadState
+    {
+        $state = RuntimeContext::get(ReloadState::class);
+        if ($state instanceof ReloadState && ($workingDirectory === null
+            || (realpath($workingDirectory) ?: $workingDirectory) === $state->paths->applicationRoot)) {
+            return $state;
+        }
+        return null;
     }
 
     /** @param array{bundleUrl: string, interval: int, markerUrl: string}|null $state */
