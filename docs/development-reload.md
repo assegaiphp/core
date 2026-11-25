@@ -1,6 +1,6 @@
 # Native development reload
 
-Development launchers can enable reload explicitly after creating the application through its own factory:
+Development launchers can enable reload to tell the browser when a verified build is ready. Create the application through its factory, then enable reload before running it.
 
 ```php
 use Assegai\Core\Development\ReloadOptions;
@@ -16,7 +16,15 @@ $app->enableDevelopmentReload(new ReloadOptions(
 $app->run();
 ```
 
-The launcher supplies the selected application's dependencies, runtime and seven-field `ApplicationPaths`. `ASSEGAI_STARTUP` retains its existing contract. Reload requires an explicit state directory outside application code and an `ENV` value of `DEV`, `LOCAL` or `TEST`. It creates no public marker or application files. Production activation fails.
+## Choose the application paths
+
+Pass an `ApplicationPaths` instance to the app factory. For a project that runs directly from its source, set `applicationRoot` to the project directory. Core uses that root for public and language files. It resolves views and component templates from the project's `sourceRoot`, which defaults to `src`.
+
+When a launcher serves a compiled build, set `applicationRoot` to the authored project, `runtimeRoot` to the selected build directory, and `sourceDirectory` to the emitted source directory. Use existing absolute local paths. Load the autoloader for the selected build's classes and dependencies before invoking the factory.
+
+Core reads configuration from the authored project or the explicitly selected configuration paths. It finds views and component templates in the selected source tree. Public files, managed bundles and language files come from the runtime tree.
+
+Reload requires an explicit `stateDirectory` outside both roots and an `ENV` value of `DEV`, `LOCAL` or `TEST`. State files stay in that private directory. Core rejects attempts to enable reload in production.
 
 Each session and server instance uses a separate random token of 16–128 letters, digits, underscores or hyphens. Application and selection identifiers accept 1–128 letters, digits, dots, underscores, colons or hyphens, beginning with a letter or digit. The relative state filename cannot contain dot segments, empty segments, backslashes or symlinks. State ancestors are created only when the supervisor writes state.
 
@@ -26,7 +34,9 @@ The supervisor owns build, asset verification, server replacement and publicatio
 
 The same `ReloadState($paths, $options)` offers `heartbeat()` and `deactivate()`. Both return false when no current live success belongs to that instance and initial selection. An older instance cannot refresh or deactivate its replacement. Writers use a bounded nonblocking lock and atomic file replacement. State is at most 16 KiB, expires after 30 seconds by default, and permits a configured lifetime of 1–60 seconds. A busy lock raises an exception; the supervisor decides when to retry. Sessions use separate state filenames; a foreign application/session marker is never overwritten.
 
-The default endpoint is `/_assegai/development/reload/<sessionId>`. GET and HEAD prove the actual application's initialized instance, including its immutable `selectionIdentity` and `bundleSetId`. `published` remains null until a valid live marker matches that instance and selection. An old server cannot copy a newer marker's identity into its readiness response. Initialization failures retain the application's normal error handling. Other methods receive 405. Responses use `Cache-Control: no-store` and contain no state paths or build errors.
+For a state operation that runs outside the app, pass `ReloadStatePaths` to `ReloadState`. Supply the same `applicationRoot`, `runtimeRoot` and `stateDirectory` as existing canonical absolute paths. This lets the supervisor refresh or deactivate an existing selection while the project setup is unavailable. The same ownership and path checks apply, and publication still requires a verified, ready application.
+
+The default endpoint is `/_assegai/development/reload/<sessionId>`. On a successful GET, the JSON response identifies the initialized instance and includes its `selectionIdentity`, `bundleSetId` and `applicationRootId`. The last field is the SHA-256 of the canonical runtime root path. `published` remains null until a valid live marker matches that instance and selection. HEAD returns the corresponding status and headers without a body. Initialization failures retain the application's normal error handling. Other methods receive 405. Readiness responses use `Cache-Control: no-store`.
 
 ## Managed JavaScript and CSS
 

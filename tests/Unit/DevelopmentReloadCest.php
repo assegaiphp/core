@@ -13,6 +13,7 @@ use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Development\ReloadOptions;
 use Assegai\Core\Development\ReloadSnapshot;
 use Assegai\Core\Development\ReloadState;
+use Assegai\Core\Development\ReloadStatePaths;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
@@ -111,6 +112,7 @@ final class DevelopmentReloadCest
   {
     $state = new ReloadState($this->paths(), $this->options());
     $I->assertNull($state->probe(100)['published']);
+    $I->assertSame(hash('sha256', $this->root), $state->probe(100)['applicationRootId']);
     $I->assertDirectoryDoesNotExist("$this->state/reload");
     $I->assertFalse($state->heartbeat(100));
     $I->assertFileDoesNotExist($this->filename());
@@ -127,6 +129,90 @@ final class DevelopmentReloadCest
     $I->assertFalse($state->heartbeat(152));
     if (PHP_OS_FAMILY !== 'Windows') {
       $I->assertSame(0600, fileperms($this->filename()) & 0777);
+    }
+  }
+
+  public function stateOnlyActionsDoNotLoadMissingOrLinkedApplicationSetup(UnitTester $I): void
+  {
+    $runtime = "$this->fixture/runtime";
+    mkdir($runtime, 0700);
+    unlink("$this->root/config/default.php");
+    rmdir("$this->root/config");
+    rmdir("$this->root/src");
+    unlink("$this->root/composer.json");
+    unlink("$this->root/assegai.json");
+    $paths = new ReloadStatePaths($this->root, $runtime, $this->state);
+    $state = new ReloadState($paths, $this->options());
+    $state->publishSuccess(100);
+    $I->assertTrue($state->heartbeat(110));
+    $I->assertSame(hash('sha256', $runtime), $state->probe(110)['applicationRootId']);
+    $I->expectThrowable(InvalidArgumentException::class,
+      fn() => new ApplicationPaths($this->root, configurationDirectory: "$this->root/config"));
+    if (PHP_OS_FAMILY !== 'Windows') {
+      mkdir("$this->fixture/linked-config", 0700);
+      file_put_contents("$this->fixture/linked-config/default.php", '<?php throw new \\LogicException("Must not load config");');
+      file_put_contents("$this->fixture/factory.php", '<?php throw new \\LogicException("Must not load factory");');
+      symlink("$this->fixture/linked-config", "$this->root/config");
+      symlink("$this->fixture/factory.php", "$this->root/app.php");
+    }
+    $independent = new ReloadState(new ReloadStatePaths($this->root, $runtime, $this->state), $this->options());
+    $I->assertTrue($independent->deactivate(111));
+    $I->assertNull($independent->probe(111)['published']);
+    $I->assertFalse($independent->heartbeat(112));
+  }
+
+  public function stateOnlyPathsRequireCanonicalExistingLocalDirectories(UnitTester $I): void
+  {
+    $arguments = ['applicationRoot' => $this->root, 'runtimeRoot' => $this->root, 'stateDirectory' => $this->state];
+    file_put_contents("$this->fixture/file", 'not a directory');
+    foreach (array_keys($arguments) as $key) {
+      foreach (['', '.', 'relative', "$this->fixture/missing", "$this->fixture/file", "$this->state/../state",
+        'https://example.com', "invalid\0path", "invalid\npath"] as $directory) {
+        $I->expectThrowable(InvalidArgumentException::class,
+          fn() => new ReloadStatePaths(...[...$arguments, $key => $directory]));
+      }
+    }
+  }
+
+  public function stateOnlyActionsRetainPublicationOwnership(UnitTester $I): void
+  {
+    $paths = new ReloadStatePaths($this->root, $this->root, $this->state);
+    $state = new ReloadState($paths, $this->options());
+    $state->publishSuccess(100);
+    $before = file_get_contents($this->filename());
+    $foreign = new ReloadState($paths, new ReloadOptions('foreign', 'session_1234567890', 'instance_one_123456',
+      'reload/state.json', $this->options()->initial));
+    $I->assertNull($foreign->probe(101)['published']);
+    $I->expectThrowable(RuntimeException::class, fn() => $foreign->heartbeat(101));
+    $I->expectThrowable(RuntimeException::class, fn() => $foreign->deactivate(101));
+    $other = new ReloadState($paths, $this->options(instance: 'instance_two_123456'));
+    $I->assertFalse($other->heartbeat(101));
+    $I->assertFalse($other->deactivate(101));
+    $I->assertSame($before, file_get_contents($this->filename()));
+  }
+
+  public function stateOnlyPathsRefuseOverlapsAndLinkedState(UnitTester $I): void
+  {
+    $runtime = "$this->fixture/runtime";
+    mkdir("$runtime/state", 0700, true);
+    foreach ([$this->root, $runtime, "$runtime/state"] as $directory) {
+      $paths = new ReloadStatePaths($this->root, $runtime, $directory);
+      $I->expectThrowable(InvalidArgumentException::class, fn() => new ReloadState($paths, $this->options()));
+    }
+    $parent = new ReloadStatePaths($this->root, $runtime, $this->fixture);
+    $I->expectThrowable(InvalidArgumentException::class, fn() => new ReloadState($parent,
+      new ReloadOptions('app', 'session_1234567890', 'instance_123456789', 'runtime/marker.json', new ReloadSnapshot('one'))));
+    if (PHP_OS_FAMILY !== 'Windows') {
+      symlink($this->state, "$this->fixture/state-alias");
+      $I->expectThrowable(InvalidArgumentException::class,
+        fn() => new ReloadStatePaths($this->root, $runtime, "$this->fixture/state-alias"));
+      $paths = new ReloadStatePaths($this->root, $runtime, $this->state);
+      symlink($runtime, "$this->state/reload");
+      $I->expectThrowable(RuntimeException::class, fn() => new ReloadState($paths, $this->options()));
+      unlink("$this->state/reload");
+      rmdir($this->state);
+      symlink($runtime, $this->state);
+      $I->expectThrowable(RuntimeException::class, fn() => new ReloadState($paths, $this->options()));
     }
   }
 
@@ -184,6 +270,66 @@ final class DevelopmentReloadCest
       symlink($this->root, "$this->state/reload");
       $I->expectThrowable(RuntimeException::class, fn() => new ReloadState($this->paths(), $this->options()));
     }
+  }
+
+  public function runtimeIdentityAndPublicResourcesUseTheSelectedRuntime(UnitTester $I): void
+  {
+    $runtime = "$this->fixture/runtime";
+    mkdir("$runtime/public", 0700, true);
+    file_put_contents("$runtime/public/asset.txt", 'emitted asset');
+    file_put_contents("$this->root/public/asset.txt", 'authored asset');
+    $paths = new ApplicationPaths($this->root, stateDirectory: $this->state, environmentFile: null, runtimeRoot: $runtime);
+    $state = new ReloadState($paths, $options = $this->options());
+    $I->assertSame(hash('sha256', $runtime), $state->probe(100)['applicationRootId']);
+    $I->assertNotSame(hash('sha256', $this->root), $state->probe(100)['applicationRootId']);
+    $state->publishSuccess(100);
+    $I->assertNotNull($state->probe(100)['published']);
+    $app = $this->app(paths: $paths)->enableDevelopmentReload($options);
+    $asset = $this->request($app, '/asset.txt');
+    $I->assertSame('emitted asset', $asset->body);
+    $I->assertSame("$runtime/public/asset.txt", $asset->file);
+    $probe = json_decode($this->request($app, $options->endpoint)->body, true);
+    $I->assertSame(hash('sha256', $runtime), $probe['applicationRootId']);
+    $I->assertStringNotContainsString($runtime, json_encode($probe));
+  }
+
+  public function stateMustRemainOutsideBothAuthoredAndRuntimeRoots(UnitTester $I): void
+  {
+    $runtime = "$this->fixture/runtime";
+    mkdir("$runtime/state", 0700, true);
+    mkdir("$this->root/state", 0700);
+    foreach ([$this->root, "$this->root/state", $runtime, "$runtime/state"] as $directory) {
+      $paths = new ApplicationPaths($this->root, stateDirectory: $directory, environmentFile: null, runtimeRoot: $runtime);
+      $I->expectThrowable(InvalidArgumentException::class, fn() => new ReloadState($paths, $this->options()));
+    }
+    $parent = new ApplicationPaths($this->root, stateDirectory: $this->fixture, environmentFile: null, runtimeRoot: $runtime);
+    $I->expectThrowable(InvalidArgumentException::class, fn() => new ReloadState($parent,
+      new ReloadOptions('app', 'session_1234567890', 'instance_123456789', 'runtime/marker.json', new ReloadSnapshot('one'))));
+    if (PHP_OS_FAMILY !== 'Windows') {
+      symlink("$runtime/state", "$this->fixture/alias");
+      $linked = new ApplicationPaths($this->root, stateDirectory: "$this->fixture/alias", environmentFile: null, runtimeRoot: $runtime);
+      $I->expectThrowable(InvalidArgumentException::class, fn() => new ReloadState($linked, $this->options()));
+    }
+  }
+
+  public function managedBundlesUseEmittedPublicFilesAndAuthoredConfiguration(UnitTester $I): void
+  {
+    $runtime = "$this->fixture/runtime";
+    mkdir("$runtime/public/js", 0700, true);
+    $options = $this->options();
+    foreach (['js', 'css'] as $extension) {
+      $filename = "/public/js/assegai-components.min.$extension";
+      file_put_contents($runtime . $filename, file_get_contents($this->root . $filename));
+      unlink($this->root . $filename);
+    }
+    file_put_contents("$runtime/assegai.json", '{"webComponents":{"enabled":false}}');
+    $paths = new ApplicationPaths($this->root, stateDirectory: $this->state, environmentFile: null, runtimeRoot: $runtime);
+    $app = $this->app(paths: $paths)->enableDevelopmentReload($options);
+    (new \ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
+    $tags = WebComponentSupport::renderRuntimeTags();
+    $I->assertStringContainsString($options->initial->bundleUrl('/js/assegai-components.min.js'), $tags);
+    $I->assertStringContainsString('<link rel="stylesheet"', $tags);
+    $I->assertStringContainsString('"selectionIdentity":"selected-one"', $tags);
   }
 
   public function lockedStateIsNotReplaced(UnitTester $I): void
@@ -352,10 +498,10 @@ final class DevelopmentReloadCest
 
   private function filename(): string { return "$this->state/reload/state.json"; }
 
-  private function app(string $module = ReloadModule::class): App
+  private function app(string $module = ReloadModule::class, ?ApplicationPaths $paths = null): App
   {
     try {
-      return AssegaiFactory::createFromProject($module, $this->root, paths: $this->paths());
+      return AssegaiFactory::createFromProject($module, $this->root, paths: $paths ?? $this->paths());
     } finally {
       restore_error_handler();
       restore_exception_handler();

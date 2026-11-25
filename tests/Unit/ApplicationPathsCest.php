@@ -99,10 +99,13 @@ final class ApplicationPathsCest
   {
     $paths = $this->paths();
     $I->assertSame("$this->fixture/app", $paths->applicationRoot);
+    $I->assertSame($paths->applicationRoot, $paths->runtimeRoot);
     $I->assertSame("$this->fixture/secrets/secure.php", $paths->configurationFile('secure.php'));
     $I->assertSame("$this->fixture/configuration/auth.php", $paths->configurationFile('auth.php'));
     RuntimeContext::set(ApplicationPaths::class, $paths);
     $I->assertSame("$this->fixture/app/src/Views", Paths::getViewDirectory());
+    $I->assertSame("$this->fixture/app/public", Paths::getPublicPath());
+    $I->assertSame("$this->fixture/app/lang", Paths::getLangDirectory());
     $I->assertSame("$this->fixture/state/cache", Paths::getCacheDirectory());
     $I->assertSame("$this->fixture/state/uploads", (new FileInterceptorOptions())->dest);
     $I->assertSame("$this->fixture/state/uploads/image.png", (new TempFile(name: 'image.png'))->getTargetFilename());

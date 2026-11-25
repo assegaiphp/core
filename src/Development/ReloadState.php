@@ -14,15 +14,16 @@ final readonly class ReloadState
 {
   private string $filename;
 
-  public function __construct(public ApplicationPaths $paths, public ReloadOptions $options)
+  public function __construct(public ApplicationPaths|ReloadStatePaths $paths, public ReloadOptions $options)
   {
-    if (!$paths->hasExplicitStateDirectory || $paths->stateDirectory === $paths->applicationRoot
-      || str_starts_with($paths->stateDirectory, rtrim($paths->applicationRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR)) {
+    if ($paths instanceof ApplicationPaths && !$paths->hasExplicitStateDirectory) {
       throw new InvalidArgumentException('Development reload requires explicitly selected state outside application code.');
     }
     $this->filename = $paths->stateDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $options->stateFile);
-    if (self::within($this->filename, $paths->applicationRoot)) {
-      throw new InvalidArgumentException('Development reload state must remain outside application code.');
+    foreach ([$paths->applicationRoot, $paths->runtimeRoot] as $root) {
+      if (self::within($paths->stateDirectory, $root) || self::within($this->filename, $root)) {
+        throw new InvalidArgumentException('Development reload state must remain outside application and runtime code.');
+      }
     }
     $this->checkPath();
   }
@@ -45,7 +46,7 @@ final readonly class ReloadState
       'applicationId' => $this->options->applicationId,
       'sessionId' => $this->options->sessionId,
       'instanceId' => $this->options->instanceId,
-      'applicationRootId' => hash('sha256', $this->paths->applicationRoot),
+      'applicationRootId' => hash('sha256', $this->paths->runtimeRoot),
       'selectionIdentity' => $this->options->initial->version,
       'bundleSetId' => $this->options->initial->bundleSetId,
       'published' => $published,

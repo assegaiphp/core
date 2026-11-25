@@ -22,7 +22,12 @@ final class WebComponentConfiguration
     /** @var array{bundleUrl: string, interval: int, markerUrl: string}|null */
     private ?array $hotReloadState = null;
 
-    public function __construct(string $workingDirectory, mixed $overrides = [], private readonly ?ReloadSnapshot $development = null)
+    public function __construct(
+        string $workingDirectory,
+        mixed $overrides = [],
+        private readonly ?ReloadSnapshot $development = null,
+        private readonly ?string $runtimeRoot = null,
+    )
     {
         $this->workingDirectory = realpath($workingDirectory) ?: $workingDirectory;
         if (!is_array($overrides)) {
@@ -160,7 +165,7 @@ final class WebComponentConfiguration
 
     private function publicPath(string $url): string
     {
-        return Paths::join($this->workingDirectory, 'public', ltrim($url, '/'));
+        return Paths::join($this->runtimeRoot ?? $this->workingDirectory, 'public', ltrim($url, '/'));
     }
 
     /** @param array<string, mixed> $overrides */

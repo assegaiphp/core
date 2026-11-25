@@ -93,7 +93,7 @@ final class Paths
    */
   public static function getLangDirectory(): string
   {
-    return self::getWorkingDirectory() . '/lang';
+    return (self::application()?->runtimeRoot ?? self::getWorkingDirectory()) . '/lang';
   }
 
   /**
@@ -146,7 +146,7 @@ final class Paths
       $filename = parse_url($filename, PHP_URL_PATH) ?: $filename;
     }
 
-    return self::join(self::getWorkingDirectory(), 'public', $filename ?? '');
+    return self::join(self::application()?->runtimeRoot ?? self::getWorkingDirectory(), 'public', $filename ?? '');
   }
 
   /**

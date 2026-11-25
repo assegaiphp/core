@@ -518,6 +518,7 @@ class App implements AppInterface
             $this->workingDirectory,
             array_key_exists('webComponents', $configuration) ? $configuration['webComponents'] : [],
             $this->activeDevelopmentReload()?->options->initial,
+            runtimeRoot: $this->paths->runtimeRoot,
         ));
         if ($development = $this->activeDevelopmentReload()) {
             RuntimeContext::set(ReloadState::class, $development);
