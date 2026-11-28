@@ -7,7 +7,7 @@
       "installConstraint": "~1.0.3"
     },
     "assegaiphp/auth": {
-      "version": "0.11.0",
+      "version": "0.11.1",
       "installConstraint": "~0.11.0"
     },
     "assegaiphp/beanstalkd": {
@@ -31,7 +31,7 @@
       "installConstraint": "~0.11.1"
     },
     "assegaiphp/core": {
-      "version": "0.11.2",
+      "version": "0.11.3",
       "installConstraint": "~0.11.1"
     },
     "assegaiphp/events": {

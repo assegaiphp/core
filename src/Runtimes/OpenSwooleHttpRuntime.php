@@ -154,7 +154,6 @@ class OpenSwooleHttpRuntime implements HttpRuntimeInterface
     $normalizedServerData['QUERY_STRING'] = $queryString;
     $normalizedServerData['HTTP_HOST'] = (string) ($headerData['host'] ?? ($this->host . ':' . $this->port));
     $normalizedServerData['CONTENT_TYPE'] = (string) ($headerData['content-type'] ?? '');
-    $normalizedServerData['REMOTE_ADDR'] = (string) ($serverData['remote_addr'] ?? '127.0.0.1');
     $normalizedServerData['SERVER_PROTOCOL'] = (string) ($serverData['server_protocol'] ?? 'HTTP/1.1');
     $normalizedServerData['REQUEST_SCHEME'] = (string) ($serverData['request_scheme'] ?? 'http');
 
@@ -168,6 +167,7 @@ class OpenSwooleHttpRuntime implements HttpRuntimeInterface
       cookies: $request->cookie ?? [],
       files: $request->files ?? [],
       rawBody: method_exists($request, 'rawContent') ? $request->rawContent() : null,
+      remoteIpFallback: '127.0.0.1',
     );
   }
 

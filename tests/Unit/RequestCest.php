@@ -164,6 +164,47 @@ class RequestCest
     $I->assertSame('admin.example.com', $request->getHostName());
   }
 
+  public function testConnectionAddressUsesOnlyValidTransportMetadata(UnitTester $I): void
+  {
+    $forwarded = [
+      'HTTP_FORWARDED' => 'for=192.0.2.37',
+      'HTTP_X_FORWARDED_FOR' => '192.0.2.37',
+      'HTTP_X_REAL_IP' => '192.0.2.37',
+    ];
+    foreach (['127.0.0.1', '::1', '2001:db8::8'] as $address) {
+      $request = $this->createRequest(server: $forwarded + ['REMOTE_ADDR' => $address]);
+      $I->assertSame($address, $request->getConnectionAddress());
+    }
+    foreach (['127.0.0.1:443', 'unknown', ['127.0.0.1']] as $invalidAddress) {
+      $request = $this->createRequest(server: $forwarded + ['REMOTE_ADDR' => $invalidAddress]);
+      $I->assertNull($request->getConnectionAddress());
+    }
+
+    $missing = $this->createRequest(server: $forwarded);
+    $I->assertNull($missing->getConnectionAddress());
+    $I->assertSame('::1', $missing->getRemoteIp());
+  }
+
+  public function testOpenSwooleDoesNotUseTheLegacyFallbackForProxyTrust(UnitTester $I): void
+  {
+    $_ENV['TRUSTED_PROXIES'] = '127.0.0.1';
+    $runtime = new OpenSwooleHttpRuntime();
+    $createContext = new \ReflectionMethod($runtime, 'createRuntimeRequestContext');
+
+    foreach ([[], ['remote_addr' => 'unknown'], ['remote_addr' => '127.0.0.1']] as $server) {
+      $context = $createContext->invoke($runtime, (object)[
+        'server' => $server,
+        'header' => ['host' => 'public.example.test', 'x-forwarded-host' => 'admin.example.test'],
+      ]);
+      $request = Request::createFromRuntimeContext($context);
+      $isLoopback = ($server['remote_addr'] ?? null) === '127.0.0.1';
+
+      $I->assertSame($isLoopback ? '127.0.0.1' : null, $request->getConnectionAddress());
+      $I->assertSame($server['remote_addr'] ?? '127.0.0.1', $request->getRemoteIp());
+      $I->assertSame($isLoopback ? 'admin.example.test' : 'public.example.test', $request->getHostName());
+    }
+  }
+
   public function testTheRequestUriCannotBeOverriddenByAPathQueryParameter(UnitTester $I): void
   {
     $request = $this->createRequest(

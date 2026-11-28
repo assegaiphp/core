@@ -10,11 +10,13 @@ use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Consumers\MiddlewareConsumer;
 use Assegai\Core\Enumerations\Scope;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
+use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Interfaces\AssegaiModuleInterface;
 use Assegai\Core\Interfaces\OnApplicationBootstrapInterface;
 use Assegai\Core\Interfaces\OnApplicationShutdownInterface;
 use Assegai\Core\Interfaces\OnModuleInitInterface;
+use Assegai\Core\Rendering\View;
 
 #[Module]
 class DummyAppModule implements AssegaiModuleInterface
@@ -36,6 +38,7 @@ class RuntimeProbeController
       'lang' => $request->getLang(),
       'cookie' => $request->getCookies('mode'),
       'remote_ip' => $request->getRemoteIp(),
+      'connection_address' => Request::resolveCurrent()->getConnectionAddress(),
     ]);
   }
 
@@ -51,6 +54,12 @@ class RuntimeProbeController
   public function readSession(): Response
   {
     return Response::current()->jsonRaw(['principal' => $_SESSION['principal'] ?? null]);
+  }
+
+  #[Get('session/view')]
+  public function renderSession(): View
+  {
+    return new View('session-probe');
   }
 
   #[Post('json')]
@@ -188,6 +197,7 @@ final class LifecycleAwareAppModule implements AssegaiModuleInterface
 namespace Unit;
 
 use Assegai\Core\App;
+use Assegai\Core\ApplicationPaths;
 use Assegai\Core\AssegaiFactory;
 use Assegai\Core\ControllerManager;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
@@ -513,6 +523,7 @@ class RuntimeCest
     $I->assertSame('ny', $request->getLang());
     $I->assertSame('runtime', $request->getCookies('mode'));
     $I->assertSame('10.0.0.8', $request->getRemoteIp());
+    $I->assertSame('10.0.0.8', $request->getConnectionAddress());
     $I->assertSame($capturingEmitter, RuntimeContext::get(ResponseEmitterInterface::class));
 
     $app->clearRuntimeOverrides();
@@ -966,7 +977,7 @@ class RuntimeCest
         cookies: [
           'mode' => 'second',
         ],
-        remoteAddress: '10.20.30.52',
+        remoteAddress: null,
       ),
       $this->createFakeOpenSwooleRequest(
         path: '/runtime-probe/session/write',
@@ -994,6 +1005,8 @@ class RuntimeCest
       $this->createFakeOpenSwooleResponse(),
       $this->createFakeOpenSwooleResponse(),
     ];
+
+    $requests[1]->header['x-forwarded-for'] = '198.51.100.8';
 
     $server = new class($requests, $responses) implements OpenSwooleHttpServerInterface {
       /** @var array<string, mixed> */
@@ -1062,13 +1075,15 @@ class RuntimeCest
       'lang' => 'fr',
       'cookie' => 'first',
       'remote_ip' => '10.20.30.51',
+      'connection_address' => '10.20.30.51',
     ], $firstPayload);
     $I->assertSame([
       'path' => '/runtime-probe',
       'limit' => 25,
       'lang' => 'ny',
       'cookie' => 'second',
-      'remote_ip' => '10.20.30.52',
+      'remote_ip' => '127.0.0.1',
+      'connection_address' => null,
     ], $secondPayload);
     $I->assertSame(['stored' => 'alice'], $sessionWritePayload);
     $I->assertSame(['principal' => null], $sessionReadPayload);
@@ -1084,6 +1099,124 @@ class RuntimeCest
     $I->assertNull(RuntimeContext::get(Request::class));
     $I->assertNull(RuntimeContext::get(HttpResponse::class));
     $I->assertNull(RuntimeContext::get(Responder::class));
+  }
+
+  public function testHostSessionsAcceptOnlyTheirOwnIdsAndRestorePhpState(UnitTester $I): void
+  {
+    $state = sys_get_temp_dir() . '/assegai-host-session-' . bin2hex(random_bytes(8));
+    mkdir($state, 0700);
+    mkdir($state . '/config', 0700);
+    mkdir($state . '/source/Views', 0700, true);
+    file_put_contents($state . '/source/Views/session-probe.php', <<<'PHP'
+<span><?= $_SESSION['principal'] ?? 'anonymous' ?>|<?= session_name() ?>|<?= session_status() === PHP_SESSION_ACTIVE ? 'active' : 'closed' ?></span>
+PHP);
+    file_put_contents($state . '/config/auth.php', <<<'PHP'
+<?php return ['session' => [
+  'name' => 'PublicSession',
+  'cookieSameSite' => 'Strict',
+  'hosts' => [
+    'admin.example.test' => ['name' => 'AdminSession', 'namespace' => 'admin', 'cookieSecure' => true],
+    'api.example.test' => ['enabled' => false],
+  ],
+]];
+PHP);
+    $initialSessionName = session_name();
+    $initialSavePath = session_save_path();
+    $initialCookieParameters = session_get_cookie_params();
+    $initialSessionId = session_id();
+    $hadSessionData = array_key_exists('_SESSION', $GLOBALS);
+    $originalSessionData = $_SESSION ?? null;
+    $_SESSION = ['outside_request' => true];
+    $app = AssegaiFactory::create(
+      RuntimeAwareAppModule::class,
+      runtime: new class extends PhpHttpRuntime {
+        public function getName(): string
+        {
+          return 'test-worker';
+        }
+      },
+      paths: new ApplicationPaths(
+        $this->workingDirectory,
+        configurationDirectory: $state . '/config',
+        stateDirectory: $state,
+        environmentFile: null,
+        sourceDirectory: $state . '/source',
+      ),
+    );
+    $emitter = new class implements ResponseEmitterInterface {
+      public string $body = '';
+      public string $cookie = '';
+
+      public function emit(string $body, ?ResponseInterface $response = null): void
+      {
+        $this->body = $body;
+        $this->cookie = $response?->getHeader('Set-Cookie') ?? '';
+      }
+    };
+    $app->setRuntimeResponseEmitter($emitter);
+    $request = static function (string $host, string $action, array $cookies = []) use ($app, $emitter): array {
+      $app->setRuntimeRequestContext(new RuntimeRequestContext(server: [
+        'HTTP_HOST' => $host,
+        'REQUEST_URI' => '/runtime-probe/session/' . $action,
+        'REQUEST_METHOD' => 'GET',
+        'REQUEST_SCHEME' => 'http',
+      ], cookies: $cookies));
+      $app->run();
+      $body = $action === 'view' ? $emitter->body : json_decode($emitter->body, true, flags: JSON_THROW_ON_ERROR);
+      return [$body, $emitter->cookie];
+    };
+    try {
+      [, $public] = $request('public.example.test', 'write');
+      [, $admin] = $request('ADMIN.EXAMPLE.TEST.:8080', 'write');
+      $I->assertStringStartsWith('PublicSession=', $public);
+      $I->assertStringContainsString('SameSite=Strict', $public);
+      $I->assertStringStartsWith('AdminSession=', $admin);
+      $I->assertStringContainsString('Secure; HttpOnly; SameSite=Lax', $admin);
+      $I->assertStringNotContainsString('Domain=', $admin);
+      $publicId = explode(';', substr($public, strlen('PublicSession=')), 2)[0];
+      $adminId = explode(';', substr($admin, strlen('AdminSession=')), 2)[0];
+      $I->assertNotSame($publicId, $adminId);
+
+      $I->assertSame([['principal' => 'alice'], ''], $request('admin.example.test', 'read', ['AdminSession' => $adminId]));
+      $I->assertSame([['principal' => 'alice'], ''], $request('public.example.test', 'read', ['PublicSession' => $publicId]));
+      [$adminView, $adminViewCookie] = $request('admin.example.test', 'view', ['AdminSession' => $adminId]);
+      [$publicView, $publicViewCookie] = $request('public.example.test', 'view', ['PublicSession' => $publicId]);
+      $I->assertStringContainsString('<span>alice|AdminSession|closed</span>', $adminView);
+      $I->assertStringContainsString('<span>alice|PublicSession|closed</span>', $publicView);
+      $I->assertSame('', $adminViewCookie);
+      $I->assertSame('', $publicViewCookie);
+      [$adminReplay, $newAdmin] = $request('admin.example.test', 'read', ['AdminSession' => $publicId]);
+      [$publicReplay, $newPublic] = $request('public.example.test', 'read', ['PublicSession' => $adminId]);
+      $I->assertSame(['principal' => null], $adminReplay);
+      $I->assertSame(['principal' => null], $publicReplay);
+      $I->assertStringNotContainsString('AdminSession=' . $publicId . ';', $newAdmin);
+      $I->assertStringNotContainsString('PublicSession=' . $adminId . ';', $newPublic);
+      $I->assertSame([['principal' => null], ''], $request('api.example.test', 'read', [
+        'PublicSession' => $publicId, 'AdminSession' => $adminId,
+      ]));
+      $I->assertSame($initialSessionName, session_name());
+      $I->assertSame($initialSavePath, session_save_path());
+      $I->assertSame($initialCookieParameters, session_get_cookie_params());
+      $I->assertSame($initialSessionId, session_id());
+      $I->assertSame(PHP_SESSION_NONE, session_status());
+      $I->assertSame(['outside_request' => true], $_SESSION);
+    } finally {
+      if ($hadSessionData) {
+        $_SESSION = $originalSessionData;
+      } else {
+        unset($_SESSION);
+      }
+      restore_error_handler();
+      restore_exception_handler();
+      $files = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($state, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST,
+      );
+      foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+      }
+      rmdir($state);
+    }
   }
 
 
@@ -1797,7 +1930,7 @@ class RuntimeCest
     string $queryString,
     array $query,
     array $cookies = [],
-    string $remoteAddress = '127.0.0.1',
+    ?string $remoteAddress = '127.0.0.1',
     string $method = 'GET',
     string $rawBody = '',
   ): object
@@ -1817,7 +1950,7 @@ class RuntimeCest
         string $queryString,
         array $query,
         array $cookies,
-        string $remoteAddress,
+        ?string $remoteAddress,
         string $method,
         private readonly string $rawBody,
       )
@@ -1826,9 +1959,11 @@ class RuntimeCest
           'request_method' => $method,
           'request_uri' => $path,
           'query_string' => $queryString,
-          'remote_addr' => $remoteAddress,
           'server_protocol' => 'HTTP/1.1',
         ];
+        if ($remoteAddress !== null) {
+          $this->server['remote_addr'] = $remoteAddress;
+        }
         $this->get = $query;
         $this->cookie = $cookies;
         if ($rawBody !== '') {

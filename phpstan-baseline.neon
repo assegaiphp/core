@@ -11,11 +11,6 @@ parameters:
 			path: src/App.php
 
 		-
-			message: "#^Cannot call method get\\(\\) on Assegai\\\\Core\\\\Config\\\\AppConfig\\|null\\.$#"
-			count: 2
-			path: src/App.php
-
-		-
 			message: "#^Comparison operation \"\\>\\=\" between int\\<0, max\\> and 0 is always true\\.$#"
 			count: 1
 			path: src/App.php

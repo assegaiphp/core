@@ -62,6 +62,7 @@ class Request implements RequestInterface
      */
     protected array $fileData = [];
     protected ?string $rawBody = null;
+    private readonly string $remoteIpFallback;
     /**
      * @var null|AppInterface
      */
@@ -131,6 +132,7 @@ class Request implements RequestInterface
         $this->cookieData = $context->cookies;
         $this->fileData = $context->files;
         $this->rawBody = $context->rawBody;
+        $this->remoteIpFallback = $context->remoteIpFallback;
 
         $hasRequestUri = array_key_exists('REQUEST_URI', $this->serverData)
             && is_scalar($this->serverData['REQUEST_URI']);
@@ -252,9 +254,9 @@ class Request implements RequestInterface
 
     private function shouldTrustForwardedHeaders(): bool
     {
-        $remoteAddress = $this->serverData['REMOTE_ADDR'] ?? null;
+        $remoteAddress = $this->getConnectionAddress();
 
-        if (!is_string($remoteAddress) || filter_var($remoteAddress, FILTER_VALIDATE_IP) === false) {
+        if ($remoteAddress === null) {
             return false;
         }
 
@@ -662,7 +664,15 @@ class Request implements RequestInterface
      */
     public function getRemoteIp(): string
     {
-        return (string)($this->serverData['REMOTE_ADDR'] ?? '::1');
+        return (string)($this->serverData['REMOTE_ADDR'] ?? $this->remoteIpFallback);
+    }
+
+    /** Returns the validated transport peer address, or null if the runtime has no valid address. */
+    public function getConnectionAddress(): ?string
+    {
+        $address = $this->serverData['REMOTE_ADDR'] ?? null;
+
+        return is_string($address) && filter_var($address, FILTER_VALIDATE_IP) !== false ? $address : null;
     }
 
     /**
