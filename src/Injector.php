@@ -401,7 +401,7 @@ final class Injector implements ITokenStoreOwner, IContainer
       $typeName = $paramType->getName();
       $frameworkDependency = match ($typeName) {
         Request::class,
-        RequestInterface::class => Request::current(),
+        RequestInterface::class => Request::resolveCurrent(),
         Response::class,
         ResponseInterface::class => Response::current(),
         ResponseEmitterInterface::class => RuntimeContext::get(ResponseEmitterInterface::class)

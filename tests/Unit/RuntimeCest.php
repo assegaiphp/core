@@ -490,7 +490,7 @@ class RuntimeCest
     $refreshRequestScope = new \ReflectionMethod($app, 'refreshRequestScope');
     $refreshRequestScope->invoke($app);
 
-    $request = Request::current();
+    $request = Request::resolveCurrent();
 
     $I->assertSame('/runtime-probe', $request->getPath());
     $I->assertSame(25, $request->getLimit());
@@ -611,6 +611,7 @@ class RuntimeCest
     RuntimeContext::set(HttpResponse::class, $response);
     RuntimeContext::set(Responder::class, $responder);
 
+    $I->assertSame($request, Request::resolveCurrent());
     $I->assertSame($request, Request::current());
     $I->assertSame($response, HttpResponse::current());
     $I->assertSame($responder, Responder::current());

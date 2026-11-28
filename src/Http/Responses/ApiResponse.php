@@ -35,7 +35,7 @@ class ApiResponse
     ?RequestInterface $request = null
   )
   {
-    $this->request = $request ?? Request::current();
+    $this->request = $request ?? Request::resolveCurrent();
     $this->isResultObject = is_object($data) && method_exists($data, 'getData');
   }
 

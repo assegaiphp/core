@@ -164,7 +164,7 @@ class Responder implements ResponderInterface
    */
   public function getRequest(): RequestInterface
   {
-    return Request::current();
+    return Request::resolveCurrent();
   }
 
   /**

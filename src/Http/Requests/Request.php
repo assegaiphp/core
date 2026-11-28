@@ -444,7 +444,7 @@ class Request implements RequestInterface
      *
      * @return Request
      */
-    public static function current(): Request
+    public static function resolveCurrent(): Request
     {
         $request = RuntimeContext::get(self::class);
 
@@ -472,6 +472,14 @@ class Request implements RequestInterface
         }
 
         return self::getInstance();
+    }
+
+    /**
+     * @deprecated Use Request::resolveCurrent() instead. Scheduled for removal after Assegai 1.0.0.
+     */
+    public static function current(): Request
+    {
+        return self::resolveCurrent();
     }
 
     /**

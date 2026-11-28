@@ -242,7 +242,7 @@ PHP);
     $service = Injector::getInstance()->resolve(FrameworkAwareService::class);
 
     $I->assertInstanceOf(FrameworkAwareService::class, $service);
-    $I->assertSame(Request::current(), $service->request);
+    $I->assertSame(Request::resolveCurrent(), $service->request);
     $I->assertSame(Response::current(), $service->response);
     $I->assertInstanceOf(ProjectConfig::class, $service->projectConfig);
     $I->assertInstanceOf(Session::class, $service->session);
@@ -258,9 +258,9 @@ PHP);
     $I->assertInstanceOf(App::class, $app);
     $I->assertSame($app, $injector->get(App::class));
     $I->assertSame($app, $injector->get(AppInterface::class));
-    $I->assertSame(Request::current(), RuntimeContext::get(Request::class));
+    $I->assertSame(Request::resolveCurrent(), RuntimeContext::get(Request::class));
     $I->assertSame(Response::current(), RuntimeContext::get(Response::class));
-    $I->assertSame(Request::current(), RuntimeContext::get(RequestInterface::class));
+    $I->assertSame(Request::resolveCurrent(), RuntimeContext::get(RequestInterface::class));
     $I->assertSame(Response::current(), RuntimeContext::get(ResponseInterface::class));
     $I->assertSame(Responder::current(), RuntimeContext::get(Responder::class));
     $I->assertSame(Responder::current(), RuntimeContext::get(ResponderInterface::class));
@@ -280,7 +280,7 @@ PHP);
 
     $I->assertArrayNotHasKey(ProjectConfig::class, $providerTokens);
     $I->assertInstanceOf(FrameworkAwareService::class, $service);
-    $I->assertSame(Request::current(), $service->request);
+    $I->assertSame(Request::resolveCurrent(), $service->request);
     $I->assertSame(Response::current(), $service->response);
     $I->assertInstanceOf(ProjectConfig::class, $service->projectConfig);
     $I->assertSame(Session::getInstance(), $service->session);
@@ -375,7 +375,7 @@ PHP);
     $refreshRequestScope->invoke($app);
 
     $secondService = $injector->resolve(FrameworkAwareService::class);
-    $currentRequest = Request::current();
+    $currentRequest = Request::resolveCurrent();
     $currentResponse = Response::current();
 
     $I->assertNotSame($firstService, $secondService);
@@ -394,7 +394,7 @@ PHP);
 
     $I->assertInstanceOf(App::class, $app);
     $I->assertInstanceOf(FrameworkAwareContractsService::class, $service);
-    $I->assertSame(Request::current(), $service->request);
+    $I->assertSame(Request::resolveCurrent(), $service->request);
     $I->assertSame(Response::current(), $service->response);
     $I->assertSame($service->request, RuntimeContext::get(RequestInterface::class));
     $I->assertSame($service->response, RuntimeContext::get(ResponseInterface::class));
@@ -422,7 +422,7 @@ PHP);
     $I->assertNotSame($firstService, $secondService);
     $I->assertNotSame($firstExplicitScoped, $secondExplicitScoped);
     $I->assertSame('second', trim($secondService->request->getPath(), '/'));
-    $I->assertSame(Request::current(), $secondExplicitScoped->request);
+    $I->assertSame(Request::resolveCurrent(), $secondExplicitScoped->request);
     $I->assertNull($injector->get(RequestCapturingService::class));
     $I->assertNull($injector->get(ExplicitRequestScopedService::class));
   }

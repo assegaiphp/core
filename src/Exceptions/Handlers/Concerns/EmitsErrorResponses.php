@@ -63,7 +63,7 @@ trait EmitsErrorResponses
       return $request;
     }
 
-    return Request::current();
+    return Request::resolveCurrent();
   }
 
   protected function statusName(int $statusCode): string

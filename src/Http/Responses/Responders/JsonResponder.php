@@ -73,7 +73,7 @@ class JsonResponder implements ResponderInterface
         }
 
         if ( str_contains($responseBodyClassName, 'DeleteResult') ) {
-          $request = $this->request ?? Request::current();
+          $request = $this->request ?? Request::resolveCurrent();
           $this->emitter->emit(json_encode([
             'params' => implode($request->getParams()),
             'affected' => $responseBody->affected
