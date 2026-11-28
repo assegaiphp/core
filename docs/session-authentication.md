@@ -48,6 +48,21 @@ return [
 
 When `SessionAuthStrategy` runs inside Assegai, it uses this already-active session. Its standalone `session_name` and `session_lifetime` options are therefore unnecessary in framework application code.
 
+Sessions are enabled by default. For a stateless app, such as an API that uses
+only bearer tokens, set `session.enabled` to `false` in `config/auth.php`:
+
+```php
+<?php
+
+return [
+  'session' => ['enabled' => false],
+];
+```
+
+With this setting, Core skips PHP session startup and session cookies in both
+the standard PHP and OpenSwoole runtimes. PHP's `session.auto_start` setting
+and any session startup in application code are configured separately.
+
 ## Add an authentication service
 
 The auth package does not decide how users are stored. The application repository remains responsible for loading the user and its password hash.

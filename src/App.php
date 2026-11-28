@@ -9,6 +9,8 @@ use Assegai\Core\Config\ComposerConfig;
 use Assegai\Core\Config\ProjectConfig;
 use Assegai\Core\Consumers\ExceptionFiltersConsumer;
 use Assegai\Core\Consumers\MiddlewareConsumer;
+use Assegai\Core\Development\ReloadOptions;
+use Assegai\Core\Development\ReloadState;
 use Assegai\Core\Enumerations\EventChannel;
 use Assegai\Core\Enumerations\Http\ContentType;
 use Assegai\Core\Events\Event;
@@ -196,6 +198,7 @@ class App implements AppInterface
     protected ResponseEmitterInterface $responseEmitter;
     protected readonly ApplicationPaths $paths;
     private ?string $previousSessionSavePath = null;
+    private ?ReloadState $developmentReload = null;
 
     /**
      * Constructs an App instance.
@@ -413,14 +416,19 @@ class App implements AppInterface
 
         $this->response = Response::create();
         Response::setInstance($this->response);
-        $this->activeCorsOptions = $this->resolveCorsOptions($this->request);
+        $this->activeCorsOptions = null;
         $this->activeResponseEmitter = null;
-
-        $this->resetRequestScopedDependencies();
-        $this->registerRequestScopedDependencies();
-        $this->responder->setEmitter($this->getActiveResponseEmitter());
         $this->sessionStartedForRequest = false;
         $this->pendingSessionCookieHeader = null;
+
+        try {
+            $this->activeCorsOptions = $this->resolveCorsOptions($this->request);
+        } finally {
+            // A request-dependent policy can fail before it returns its options.
+            $this->resetRequestScopedDependencies();
+            $this->registerRequestScopedDependencies();
+            $this->responder->setEmitter($this->getActiveResponseEmitter());
+        }
     }
 
     /**
@@ -430,6 +438,10 @@ class App implements AppInterface
      */
     protected function closeSessionForCurrentRequest(): void
     {
+        if (!$this->isSessionEnabled()) {
+            return;
+        }
+
         $this->prepareLongLivedRuntimeSessionCookie();
 
         if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -514,7 +526,12 @@ class App implements AppInterface
         RuntimeContext::set(WebComponentConfiguration::class, new WebComponentConfiguration(
             $this->workingDirectory,
             array_key_exists('webComponents', $configuration) ? $configuration['webComponents'] : [],
+            $this->activeDevelopmentReload()?->options->initial,
+            runtimeRoot: $this->paths->runtimeRoot,
         ));
+        if ($development = $this->activeDevelopmentReload()) {
+            RuntimeContext::set(ReloadState::class, $development);
+        }
         RuntimeContext::set(AppConfig::class, $appConfig);
     }
 
@@ -615,6 +632,25 @@ class App implements AppInterface
         $this->activeResponseEmitter = null;
 
         return $this;
+    }
+
+    public function enableDevelopmentReload(ReloadOptions $options): static
+    {
+        if (!Environment::isDev() && !Environment::isLocal() && !Environment::isTest()) {
+            throw new InvalidArgumentException('Development reload requires an explicit development, local or test environment.');
+        }
+        $this->developmentReload = new ReloadState($this->paths, $options);
+        return $this;
+    }
+
+    private function activeDevelopmentReload(): ?ReloadState
+    {
+        if ($this->developmentReload === null) {
+            return null;
+        }
+        return Environment::isDev() || Environment::isLocal() || Environment::isTest()
+            ? $this->developmentReload
+            : null;
     }
 
     private function resolveCorsOptions(RequestInterface $request): ?CorsOptions
@@ -803,8 +839,16 @@ class App implements AppInterface
     {
         try {
             $this->refreshRequestScope();
+            // Reject invalid JSON before dispatch, even when nobody reads the body.
+            $this->request->validateBody();
             broadcast(EventChannel::APP_LISTENING_START, new Event($this->host));
             if ($this->handleCorsPreflight()) {
+                return;
+            }
+
+            $development = $this->activeDevelopmentReload();
+            if ($development !== null && !$development->options->initial->acceptsAssetRequest($this->request->getUri())) {
+                $this->respondWithDevelopmentPayload('', 404);
                 return;
             }
 
@@ -828,6 +872,9 @@ class App implements AppInterface
                     $time = microtime(true);
                 }
                 $this->prepareMiddlewareGraph();
+                if ($this->handleDevelopmentReloadRequest()) {
+                    return;
+                }
                 if ($this->withProfiling) {
                     $this->profileResults['Middleware Preparation'] = microtime(true) - $time;
                     $time = microtime(true);
@@ -881,6 +928,9 @@ class App implements AppInterface
         $this->response->setBody('');
         $this->response->setHeader('Content-Type', Paths::getMimeType($resourcePath));
         $this->response->setHeader('X-Content-Type-Options', 'nosniff');
+        if ($this->activeDevelopmentReload() !== null) {
+            $this->response->setHeader('Cache-Control', 'no-store');
+        }
         $contentLength = filesize($resourcePath);
 
         if (is_int($contentLength) && $contentLength >= 0) {
@@ -916,7 +966,7 @@ class App implements AppInterface
             return false;
         }
 
-        $requestPath = parse_url($requestUri, PHP_URL_PATH);
+        $requestPath = Request::pathFromUri($requestUri);
 
         if (!is_string($requestPath) || $requestPath === '' || $requestPath === '/') {
             return false;
@@ -944,6 +994,37 @@ class App implements AppInterface
         }
 
         return $resourcePath;
+    }
+
+    private function handleDevelopmentReloadRequest(): bool
+    {
+        $development = $this->activeDevelopmentReload();
+        if ($development === null || $this->request->getPath() !== $development->options->endpoint) {
+            return false;
+        }
+        $method = strtoupper($this->request->getMethod()->value);
+        if (!in_array($method, ['GET', 'HEAD'], true)) {
+            $this->respondWithDevelopmentPayload('', 405);
+            return true;
+        }
+        $body = json_encode($development->probe(), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $this->respondWithDevelopmentPayload($body, 200, $method === 'HEAD');
+        return true;
+    }
+
+    private function respondWithDevelopmentPayload(string $body, int $status, bool $head = false): void
+    {
+        $this->response->reset();
+        $this->response->setStatus($status);
+        $this->response->setHeader('Content-Type', 'application/json; charset=utf-8');
+        $this->response->setHeader('Cache-Control', 'no-store');
+        $this->response->setHeader('X-Content-Type-Options', 'nosniff');
+        $this->response->setHeader('Content-Length', (string)strlen($body));
+        if ($status === 405) {
+            $this->response->setHeader('Allow', 'GET, HEAD');
+        }
+        $this->closeSessionForCurrentRequest();
+        $this->getActiveResponseEmitter()->emit($head ? '' : $body, $this->response);
     }
 
     /**
@@ -1180,6 +1261,10 @@ class App implements AppInterface
      */
     protected function startSessionForCurrentRequest(): void
     {
+        if (!$this->isSessionEnabled()) {
+            return;
+        }
+
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
@@ -1252,6 +1337,11 @@ class App implements AppInterface
             $this->sessionStartedForRequest = true;
             broadcast(EventChannel::SESSION_START, new Event());
         }
+    }
+
+    private function isSessionEnabled(): bool
+    {
+        return $this->appConfig?->get('session.enabled', true) !== false;
     }
 
     private function isLongLivedRuntime(): bool

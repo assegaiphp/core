@@ -3,6 +3,7 @@
 namespace Assegai\Core\WebComponents;
 
 use Assegai\Core\Util\Paths;
+use Assegai\Core\Development\ReloadSnapshot;
 use InvalidArgumentException;
 
 /**
@@ -21,7 +22,12 @@ final class WebComponentConfiguration
     /** @var array{bundleUrl: string, interval: int, markerUrl: string}|null */
     private ?array $hotReloadState = null;
 
-    public function __construct(string $workingDirectory, mixed $overrides = [])
+    public function __construct(
+        string $workingDirectory,
+        mixed $overrides = [],
+        private readonly ?ReloadSnapshot $development = null,
+        private readonly ?string $runtimeRoot = null,
+    )
     {
         $this->workingDirectory = realpath($workingDirectory) ?: $workingDirectory;
         if (!is_array($overrides)) {
@@ -66,7 +72,7 @@ final class WebComponentConfiguration
         $this->bundleEnabled = ($config['enabled'] ?? true) !== false;
         $this->hotReloadEnabled = ($config['hotReload']['enabled'] ?? true) !== false;
         $this->bundleUrl = $this->resolveBundleUrl($config);
-        $this->hotReloadState = $this->resolveHotReloadState($config, $this->bundleUrl);
+        $this->hotReloadState = $this->development === null ? $this->resolveHotReloadState($config, $this->bundleUrl) : null;
         $this->resolved = true;
     }
 
@@ -87,7 +93,10 @@ final class WebComponentConfiguration
         $url = self::normalizePublicUrl($config['bundleUrl'] ?? $config['bundlePath'] ?? $config['output'] ?? null)
             ?? WebComponentSupport::DEFAULT_BUNDLE_URL;
 
-        return filter_var($url, FILTER_VALIDATE_URL) || is_file($this->publicPath($url)) ? $url : null;
+        $url = $this->development?->bundleUrl($url) ?? $url;
+        $publicUrl = $this->development?->resourcePath($url) ?? $url;
+
+        return filter_var($url, FILTER_VALIDATE_URL) || is_file($this->publicPath($publicUrl)) ? $url : null;
     }
 
     /**
@@ -156,7 +165,7 @@ final class WebComponentConfiguration
 
     private function publicPath(string $url): string
     {
-        return Paths::join($this->workingDirectory, 'public', ltrim($url, '/'));
+        return Paths::join($this->runtimeRoot ?? $this->workingDirectory, 'public', ltrim($url, '/'));
     }
 
     /** @param array<string, mixed> $overrides */

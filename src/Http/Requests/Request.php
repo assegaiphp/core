@@ -9,6 +9,7 @@ use Assegai\Core\Config;
 use Assegai\Core\Enumerations\Http\ContentType;
 use Assegai\Core\Enumerations\Http\RequestMethod;
 use Assegai\Core\Exceptions\Http\HttpException;
+use Assegai\Core\Exceptions\Http\BadRequestException;
 use Assegai\Core\Exceptions\Http\NotImplementedException;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Injector;
@@ -18,6 +19,7 @@ use Assegai\Forms\Enumerations\HttpMethod;
 use Assegai\Forms\Exceptions\FormException;
 use Assegai\Forms\Exceptions\InvalidFormException;
 use Assegai\Forms\Form;
+use JsonException;
 use stdClass;
 
 /**
@@ -150,12 +152,15 @@ class Request implements RequestInterface
 
         $this->scheme = $this->resolveScheme($scheme);
         $this->host = $this->resolveHostName($host);
-        $this->path = is_string($path) && $path !== '' ? $path : '/';
+        // REQUEST_URI is encoded; the legacy query fallback was already decoded by PHP.
+        $this->path = $hasRequestUri ? self::pathFromUri($this->uri) : ($path ?: '/');
         $queryData = $this->queryData;
         unset($queryData['path']);
         $this->query = new RequestQuery((string)($this->serverData['QUERY_STRING'] ?? ''), $queryData);
-        $this->body = new stdClass();
-        $this->contentType = ContentType::tryFrom((string)($this->serverData['CONTENT_TYPE'] ?? '')) ?? match (true) {
+        $contentType = (string)($this->serverData['CONTENT_TYPE'] ?? '');
+        $mediaType = strtolower(trim(explode(';', $contentType, 2)[0]));
+        $this->contentType = ContentType::tryFrom($contentType) ?? match (true) {
+            $mediaType === ContentType::JSON->value => ContentType::JSON,
             ContentType::isURLEncodedForm() => ContentType::FORM_URL_ENCODED,
             ContentType::isMultipartForm() => ContentType::FORM_DATA,
             default => ContentType::HTML
@@ -172,10 +177,9 @@ class Request implements RequestInterface
         };
         $this->path = str_replace('/^\//', '', $this->path);
 
-        $this->body = $this->extractRequestBody();
-
-        if (isset($this->body->path)) {
-            unset($this->body->path);
+        // JSON is parsed after the application binds the request's response emitter.
+        if ($this->contentType !== ContentType::JSON) {
+            $this->body = $this->extractRequestBody();
         }
 
         foreach ($this->serverData as $key => $value) {
@@ -344,12 +348,12 @@ class Request implements RequestInterface
     /**
      * Extracts the request body.
      *
-     * @return object
+     * @return stdClass
      * @throws HttpException
      * @throws InvalidFormException
      * @throws FormException
      */
-    private function extractRequestBody(): object
+    private function extractRequestBody(): stdClass
     {
         # Check if content type is form
         if ($this->contentType === ContentType::FORM_DATA || $this->contentType === ContentType::FORM_URL_ENCODED) {
@@ -362,31 +366,36 @@ class Request implements RequestInterface
 
             $hasFormSubmission = $this->form->isSubmitted() || $hasFile;
 
-            return (object)match (true) {
+            $body = match (true) {
                 $hasFormSubmission => $this->form->getData(),
                 default => $this->filterFormData($this->readRawBody()),
             };
-        }
+        } else {
+            $isJson = $this->contentType === ContentType::JSON;
+            $body = match ($this->getMethod()) {
+                RequestMethod::GET => $this->queryData,
+                RequestMethod::POST => !$isJson && $this->postData !== [] ? $this->postData : $this->readRawBody(),
+                RequestMethod::PUT,
+                RequestMethod::PATCH => $this->readRawBody(),
+                RequestMethod::DELETE => !$isJson && $this->queryData !== [] ? $this->queryData : $this->readRawBody(),
+                RequestMethod::HEAD,
+                RequestMethod::OPTIONS => null,
+            };
 
-        $body = match ($this->getMethod()) {
-            RequestMethod::GET => $this->queryData,
-            RequestMethod::POST => !empty($this->postData) ? $this->postData : $this->readRawBody(),
-            RequestMethod::PUT,
-            RequestMethod::PATCH => $this->readRawBody(),
-            RequestMethod::DELETE => !empty($this->queryData) ? $this->queryData : $this->readRawBody(),
-            RequestMethod::HEAD,
-            RequestMethod::OPTIONS => NULL,
-        };
-
-        if (is_string($body) && $this->contentType === ContentType::JSON) {
-            if (!json_is_valid($body)) {
-                throw new HttpException("Invalid JSON request body.");
+            if ($isJson && is_string($body)) {
+                try {
+                    $body = json_decode($body, flags: JSON_THROW_ON_ERROR);
+                } catch (JsonException) {
+                    throw new BadRequestException('Invalid JSON request body.');
+                }
             }
-
-            $body = json_decode($body);
         }
 
-        return (object)$body;
+        $body = (object)$body;
+        if (isset($body->path)) {
+            unset($body->path);
+        }
+        return $body;
     }
 
     /**
@@ -442,7 +451,7 @@ class Request implements RequestInterface
      *
      * @return Request
      */
-    public static function current(): Request
+    public static function resolveCurrent(): Request
     {
         $request = RuntimeContext::get(self::class);
 
@@ -470,6 +479,14 @@ class Request implements RequestInterface
         }
 
         return self::getInstance();
+    }
+
+    /**
+     * @deprecated Use Request::resolveCurrent() instead. Scheduled for removal after Assegai 1.0.0.
+     */
+    public static function current(): Request
+    {
+        return self::resolveCurrent();
     }
 
     /**
@@ -571,6 +588,14 @@ class Request implements RequestInterface
         ];
     }
 
+    /** Validates a JSON body before routing, including routes that ignore it. */
+    public function validateBody(): void
+    {
+        if ($this->contentType === ContentType::JSON) {
+            $this->body ??= $this->extractRequestBody();
+        }
+    }
+
     /**
      * Returns the request body.
      *
@@ -578,7 +603,9 @@ class Request implements RequestInterface
      */
     public function getBody(): ?stdClass
     {
-        if (isset($this->body->scalar) && json_is_valid($this->body->scalar)) {
+        $this->validateBody();
+
+        if ($this->contentType !== ContentType::JSON && isset($this->body->scalar) && json_is_valid($this->body->scalar)) {
             $this->body = json_decode($this->body->scalar);
         }
         return $this->body;
@@ -644,6 +671,20 @@ class Request implements RequestInterface
     public function getPath(): string
     {
         return $this->path ?? ($this->serverData['PATH_INFO'] ?? '/');
+    }
+
+    /** Decode the URI path exactly once, preserving literal plus signs and the original URI. */
+    public static function pathFromUri(string $uri): string
+    {
+        $path = parse_url($uri, PHP_URL_PATH);
+        if ($path === false || preg_match('/[\x00-\x1f\x7f]/', $uri)) {
+            throw new BadRequestException('Invalid request URI.');
+        }
+        $decoded = rawurldecode(is_string($path) && $path !== '' ? $path : '/');
+        if (preg_match('/[\x00-\x1f\x7f]/', $decoded)) {
+            throw new BadRequestException('Invalid request path.');
+        }
+        return $decoded;
     }
 
     /**

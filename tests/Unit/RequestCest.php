@@ -2,7 +2,10 @@
 
 namespace Unit;
 
+use Assegai\Core\Development\ReloadSnapshot;
 use Assegai\Core\Http\Requests\Request;
+use Assegai\Core\Http\Requests\RuntimeRequestContext;
+use Assegai\Core\Runtimes\OpenSwooleHttpRuntime;
 use Assegai\Core\Interfaces\AppInterface;
 use ReflectionClass;
 use Tests\Mocks\MockApp;
@@ -173,6 +176,50 @@ class RequestCest
     );
 
     $I->assertSame('/public', $request->getPath());
+  }
+
+  public function requestPathsAreDecodedOnceAcrossNativeRuntimeContexts(UnitTester $I): void
+  {
+    foreach (['/%61live?path=wrong' => '/alive', '/one+two/a%20b' => '/one+two/a b',
+      '/%252e%252e/file' => '/%2e%2e/file', '/items/%23%3f' => '/items/#?'] as $uri => $expected) {
+      $request = $this->createRequest(server: ['REQUEST_URI' => $uri], get: ['path' => 'wrong']);
+      $I->assertSame($expected, $request->getPath());
+      $I->assertSame($uri, $request->getUri());
+      $context = (new \ReflectionMethod(OpenSwooleHttpRuntime::class, 'createRuntimeRequestContext'))->invoke(
+        new OpenSwooleHttpRuntime(),
+        (object)['server' => ['request_uri' => $uri], 'get' => ['path' => 'wrong']],
+      );
+      $I->assertSame($expected, Request::createFromRuntimeContext($context)->getPath());
+    }
+    $fallback = Request::createFromRuntimeContext(new RuntimeRequestContext(query: ['path' => '/literal%20name']));
+    $I->assertSame('/literal%20name', $fallback->getPath());
+    foreach (["/bad%00path", "/bad%0apath", "/bad\rpath"] as $uri) {
+      $I->expectThrowable(\Assegai\Core\Exceptions\Http\BadRequestException::class,
+        fn() => $this->createRequest(server: ['REQUEST_URI' => $uri]));
+    }
+  }
+
+  public function testOpenSwoolePreservesVersionQueriesForManagedAssets(UnitTester $I): void
+  {
+    $asset = '/js/components.js';
+    $hash = hash('sha256', 'export {};');
+    $snapshot = new ReloadSnapshot('selected', [
+      $asset => ['url' => "$asset?v=$hash", 'sha256' => $hash],
+    ]);
+    $runtime = new OpenSwooleHttpRuntime();
+    $createContext = new \ReflectionMethod($runtime, 'createRuntimeRequestContext');
+
+    foreach (['v=old' => false, "v=$hash" => true] as $query => $accepted) {
+      $context = $createContext->invoke($runtime, (object)['server' => [
+        'request_uri' => $asset,
+        'query_string' => $query,
+      ]]);
+      $request = Request::createFromRuntimeContext($context);
+
+      $I->assertSame($asset, $request->getPath());
+      $I->assertSame("$asset?$query", $request->getUri());
+      $I->assertSame($accepted, $snapshot->acceptsAssetRequest($request->getUri()));
+    }
   }
 
   private function createRequest(

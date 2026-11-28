@@ -4,49 +4,60 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-if [ ! -f composer.json ]; then
-  exit 0
-fi
-
+verification_commit="$(git rev-parse --verify HEAD)"
 policy_console="${ASSEGAI_RELEASE_CONSOLE:?Set ASSEGAI_RELEASE_CONSOLE to the reviewed Console policy checkout.}"
 policy_core="${ASSEGAI_RELEASE_CORE:?Set ASSEGAI_RELEASE_CORE to the reviewed Core data checkout.}"
+
+git cat-file -e "${verification_commit}:composer.lock"
+verification_dir="$(mktemp -d /tmp/assegai-core-pre-push.XXXXXXXX)"
+trap 'rm -rf -- "$verification_dir"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir "$verification_dir/source" "$verification_dir/tmp" "$verification_dir/composer"
+(
+  export GIT_INDEX_FILE="$verification_dir/index"
+  export GIT_WORK_TREE="$verification_dir/source"
+  git read-tree "$verification_commit"
+  git checkout-index --all
+)
+
 while read -r local_ref local_sha remote_ref remote_sha; do
   if [[ "$local_sha" =~ ^0+$ ]]; then
     continue
   fi
   pushed_commit="$(git rev-parse --verify "${local_sha}^{commit}")"
   git cat-file -e "${pushed_commit}:composer.json"
-  if [ "$pushed_commit" != "$(git rev-parse HEAD)" ] || ! git diff --quiet "$pushed_commit" -- composer.json; then
+  if [ "$pushed_commit" != "$verification_commit" ] || ! git diff --quiet "$pushed_commit" -- composer.json; then
     printf '%s\n' 'Check out the pushed source and commit its Composer manifest before running the policy check.' >&2
     exit 1
   fi
   php "$policy_console/tools/release-check.php" \
     --mode=consumer --purpose=current-train --format=json \
     --console-root="$policy_console" --console-ref=d66c11df1916a08b10c9006862a2d8d7bfedd96f \
-    --core-root="$policy_core" --core-ref=9a405927081cf3573faa38b9b87239c21707fae8 \
+    --core-root="$policy_core" --core-ref=e5ae36cd82f41db4958eda0f7a35b6b30d6a4de7 \
     --inventory="$policy_core/meta/releases/0.11.json" \
     --modules="$policy_core/meta/framework-modules.json" \
-    --manifest="$repo_root/composer.json" \
+    --manifest="$verification_dir/source/composer.json" \
     --semver-autoload="$policy_console/tools/policy/vendor/autoload.php" \
     --ref="$remote_ref"
 done
 
 
-has_composer_script() {
-  php -r '
-    $composer = json_decode(file_get_contents("composer.json"), true);
-    exit(isset($composer["scripts"][$argv[1]]) ? 0 : 1);
-  ' "$1"
-}
+composer_cache="$(composer --no-plugins --no-interaction config --global cache-dir --absolute)"
+git_local_variables="$(git rev-parse --local-env-vars)"
+cd "$verification_dir/source"
 
-run_composer_script() {
-  local script="$1"
+# Run the committed scripts with their own dependency tree and temporary files.
+unset $git_local_variables
+unset COMPOSER COMPOSER_VENDOR_DIR COMPOSER_BIN_DIR COMPOSER_NO_DEV COMPOSER_ROOT_VERSION
+unset COMPOSER_IGNORE_PLATFORM_REQ COMPOSER_IGNORE_PLATFORM_REQS
+export TMPDIR="$verification_dir/tmp"
+export COMPOSER_HOME="$verification_dir/composer"
+export COMPOSER_CACHE_DIR="$composer_cache" COMPOSER_CACHE_READ_ONLY=1 COMPOSER_DISABLE_NETWORK=1
 
-  if has_composer_script "$script"; then
-    printf "\n==> composer %s\n" "$script"
-    composer "$script"
-  fi
-}
-
-run_composer_script analyze
-run_composer_script test
+composer --no-plugins --no-interaction validate --strict
+composer --no-plugins --no-interaction install --no-scripts --prefer-dist --no-progress
+composer --no-plugins --no-interaction run-script analyze
+composer --no-plugins --no-interaction run-script test

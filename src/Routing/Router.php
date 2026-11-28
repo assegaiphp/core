@@ -205,7 +205,7 @@ final class Router
      */
     public function getRequest(): Request
     {
-        return Request::current();
+        return Request::resolveCurrent();
     }
 
     /**

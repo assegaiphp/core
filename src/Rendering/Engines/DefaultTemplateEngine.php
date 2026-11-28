@@ -198,7 +198,7 @@ class DefaultTemplateEngine extends TemplateEngine
         }
 
         if (!$ctx->hasMethod('getLang')) {
-            $ctx->addMethod('getLang', fn() => Request::current()->getLang());
+            $ctx->addMethod('getLang', fn() => Request::resolveCurrent()->getLang());
         }
 
         $webComponentPropsMethod = fn(mixed $props = []) => new Markup(wc_props($props), 'UTF-8');
@@ -247,7 +247,7 @@ class DefaultTemplateEngine extends TemplateEngine
 
         $rawDocumentProps = $this->meta['props'] ?? [];
         $documentProps = DocumentProperties::fromArray(is_array($rawDocumentProps) ? $rawDocumentProps : []);
-        $lang = $this->getMetaString('lang') ?? ($documentProps->lang ?: Request::current()->getLang());
+        $lang = $this->getMetaString('lang') ?? ($documentProps->lang ?: Request::resolveCurrent()->getLang());
         $lang = htmlspecialchars($lang, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $headAssets = $documentProps->generateHeadAssetTags();
 

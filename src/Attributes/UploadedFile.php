@@ -24,6 +24,6 @@ class UploadedFile
    */
   public function __construct(public readonly array|IPipeTransform|null $pipeTransform = null)
   {
-    $this->value = Request::current()->getFile();
+    $this->value = Request::resolveCurrent()->getFile();
   }
 }

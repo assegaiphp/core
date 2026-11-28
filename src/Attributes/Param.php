@@ -36,7 +36,7 @@ class Param
     public readonly array|IPipeTransform|string|null $pipes = null
   )
   {
-    $request = Request::current();
+    $request = Request::resolveCurrent();
     $params = $request->getParams();
     $encodedParams = json_encode($params);
     $value = (!empty($this->key))

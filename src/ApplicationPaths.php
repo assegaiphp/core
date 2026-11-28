@@ -17,6 +17,7 @@ use InvalidArgumentException;
 final readonly class ApplicationPaths
 {
   public string $applicationRoot;
+  public string $runtimeRoot;
   public string $sourceDirectory;
   public string $configurationDirectory;
   public string $secretsDirectory;
@@ -25,6 +26,7 @@ final readonly class ApplicationPaths
   public ?string $environmentFile;
   public bool $hasExplicitStateDirectory;
 
+  /** Explicit runtime and source directories select generated resources without relocating project configuration. */
   public function __construct(
     string $applicationRoot,
     ?string $configurationDirectory = null,
@@ -33,19 +35,24 @@ final readonly class ApplicationPaths
     ?string $composerDirectory = null,
     ?string $environmentFile = '.env',
     public bool $readOnly = true,
+    ?string $sourceDirectory = null,
+    ?string $runtimeRoot = null,
   ) {
     $root = realpath(self::absolute($applicationRoot));
     if ($root === false || !is_dir($root)) {
       throw new InvalidArgumentException('The application root must be an existing directory.');
     }
     $this->applicationRoot = $root;
+    $this->runtimeRoot = self::directory($runtimeRoot, $root);
     $this->configurationDirectory = self::directory($configurationDirectory, "$root/config");
     $this->secretsDirectory = self::directory($secretsDirectory, $this->configurationDirectory);
     $this->stateDirectory = self::directory($stateDirectory, $root);
     $this->composerDirectory = self::directory($composerDirectory, $root);
     $this->hasExplicitStateDirectory = $stateDirectory !== null;
     $this->environmentFile = $environmentFile === null ? null : self::absolute($environmentFile, $root);
-    $this->sourceDirectory = ProjectConfig::resolveSourceDirectory($root);
+    $this->sourceDirectory = $sourceDirectory === null
+      ? ProjectConfig::resolveSourceDirectory($root)
+      : self::directory($sourceDirectory, "$root/src");
   }
 
   /** Load only the selected file. Null explicitly selects a process-environment-only application. */

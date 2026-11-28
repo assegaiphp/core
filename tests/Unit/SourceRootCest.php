@@ -8,6 +8,7 @@ use Assegai\Core\App;
 use Assegai\Core\ApplicationPaths;
 use Assegai\Core\AssegaiFactory;
 use Assegai\Core\Attributes\Modules\Module;
+use Assegai\Core\Config\AppConfig;
 use Assegai\Core\Config\ProjectConfig;
 use Assegai\Core\Injector;
 use Assegai\Core\Rendering\Engines\DefaultTemplateEngine;
@@ -95,6 +96,70 @@ final class SourceRootCest
     $I->assertStringContainsString('view native', ViewEngine::getInstance()->load(new View('index'))->render());
     $engine = Injector::getInstance()->get(DefaultTemplateEngine::class);
     $I->assertStringContainsString('component native', $engine->setRootComponent(new $component())->render());
+  }
+
+  public function explicitSourceRendersGeneratedResourcesWithAuthoredProjectConfiguration(UnitTester $I): void
+  {
+    [$root] = $this->project('authored', 'Features');
+    [$generated, $component] = $this->project('generated', 'Output');
+    file_put_contents("$root/config/default.php", "<?php return ['sourceOwner' => 'authored'];");
+    file_put_contents("$generated/config/default.php", "<?php throw new \\LogicException('Generated configuration must not load');");
+    $paths = new ApplicationPaths($root, environmentFile: null, sourceDirectory: "$generated/Output", runtimeRoot: $generated);
+    $this->app($root, $paths);
+
+    $I->assertSame($root, $paths->applicationRoot);
+    $I->assertSame("$root/config", $paths->configurationDirectory);
+    $I->assertSame($root, $paths->composerDirectory);
+    $I->assertSame("$generated/Output", Paths::getSourceDirectory());
+    $I->assertSame("$generated/Output/Views", Paths::getViewDirectory());
+    $I->assertSame("$generated/public/asset.css", Paths::getPublicPath('/asset.css?v=current'));
+    $I->assertSame("$generated/lang", Paths::getLangDirectory());
+    $I->assertSame($root, Paths::getWorkingDirectory());
+    $I->assertSame('authored', AppConfig::current()->get('sourceOwner'));
+    $I->assertSame('Features', (new ProjectConfig(paths: $paths))->get('sourceRoot'));
+    $I->assertStringContainsString('view generated', ViewEngine::getInstance()->load(new View('index'))->render());
+    $engine = Injector::getInstance()->get(DefaultTemplateEngine::class);
+    $html = $engine->setRootComponent(new $component())->render();
+    $I->assertStringContainsString('component generated', $html);
+    $I->assertStringContainsString('.generated { color: green; }', $html);
+
+    // Source selection is a bootstrap input; later metadata edits cannot redirect an existing app.
+    file_put_contents("$root/assegai.json", '{"sourceRoot":"missing"}');
+    $I->assertSame("$generated/Output", Paths::getSourceDirectory());
+    $I->assertStringContainsString('view generated', ViewEngine::getInstance()->load(new View('index'))->render());
+  }
+
+  public function invalidExplicitSourceDirectoriesFailWithoutAuthoredFallback(UnitTester $I): void
+  {
+    [$root] = $this->project('explicit-invalid', 'src');
+    file_put_contents("$root/not-a-directory", 'file');
+    foreach (['', 'src', './src', '../src', 'https://example.com/src', "bad\0path", "bad\npath",
+      "$root/missing", "$root/not-a-directory"] as $directory) {
+      $I->expectThrowable(InvalidArgumentException::class,
+        fn() => new ApplicationPaths($root, environmentFile: null, sourceDirectory: $directory));
+      $I->expectThrowable(InvalidArgumentException::class,
+        fn() => new ApplicationPaths($root, environmentFile: null, runtimeRoot: $directory));
+    }
+  }
+
+  public function explicitSourceDirectoryCanonicalizesExternalSymlinks(UnitTester $I): void
+  {
+    if (PHP_OS_FAMILY === 'Windows') {
+      $I->markTestSkipped('This symlink fixture requires POSIX semantics; Windows link privileges are not exercised.');
+    }
+    [$root] = $this->project('explicit-links', 'src');
+    [$generated] = $this->project('external', 'Output');
+    symlink("$generated/Output", "$root/selected");
+    symlink("$generated/missing", "$root/broken");
+    $paths = new ApplicationPaths($root, environmentFile: null, sourceDirectory: "$root/selected");
+    $I->assertSame("$generated/Output", $paths->sourceDirectory);
+    $runtimePaths = new ApplicationPaths($root, environmentFile: null, runtimeRoot: "$root/selected");
+    $I->assertSame("$generated/Output", $runtimePaths->runtimeRoot);
+    $I->assertSame("$root/src", $runtimePaths->sourceDirectory);
+    $I->expectThrowable(InvalidArgumentException::class,
+      fn() => new ApplicationPaths($root, environmentFile: null, sourceDirectory: "$root/broken"));
+    $I->expectThrowable(InvalidArgumentException::class,
+      fn() => new ApplicationPaths($root, environmentFile: null, runtimeRoot: "$root/broken"));
   }
 
   public function selectedSourceDirectoryRemainsPinnedAcrossRequestsAndOtherApplications(UnitTester $I): void

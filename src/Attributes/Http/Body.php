@@ -44,7 +44,7 @@ class Body
     public readonly array|IPipeTransform|string|null $pipes = null
   )
   {
-    $request = Request::current();
+    $request = Request::resolveCurrent();
     $value = $request->getBody();
 
     if ($this->pipes) {

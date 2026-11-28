@@ -146,8 +146,12 @@ class OpenSwooleHttpRuntime implements HttpRuntimeInterface
     }
 
     $normalizedServerData['REQUEST_METHOD'] = strtoupper((string) ($serverData['request_method'] ?? 'GET'));
-    $normalizedServerData['REQUEST_URI'] = (string) ($serverData['request_uri'] ?? '/');
-    $normalizedServerData['QUERY_STRING'] = (string) ($serverData['query_string'] ?? '');
+    $requestUri = (string) ($serverData['request_uri'] ?? '/');
+    $queryString = (string) ($serverData['query_string'] ?? '');
+    $normalizedServerData['REQUEST_URI'] = $queryString !== '' && !str_contains($requestUri, '?')
+      ? $requestUri . '?' . $queryString
+      : $requestUri;
+    $normalizedServerData['QUERY_STRING'] = $queryString;
     $normalizedServerData['HTTP_HOST'] = (string) ($headerData['host'] ?? ($this->host . ':' . $this->port));
     $normalizedServerData['CONTENT_TYPE'] = (string) ($headerData['content-type'] ?? '');
     $normalizedServerData['REMOTE_ADDR'] = (string) ($serverData['remote_addr'] ?? '127.0.0.1');

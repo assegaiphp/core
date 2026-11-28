@@ -5,6 +5,7 @@ namespace Tests\Runtime;
 use Assegai\Core\Attributes\Controller;
 use Assegai\Core\Attributes\Injectable;
 use Assegai\Core\Attributes\Http\Get;
+use Assegai\Core\Attributes\Http\Post;
 use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Consumers\MiddlewareConsumer;
 use Assegai\Core\Enumerations\Scope;
@@ -50,6 +51,21 @@ class RuntimeProbeController
   public function readSession(): Response
   {
     return Response::current()->jsonRaw(['principal' => $_SESSION['principal'] ?? null]);
+  }
+
+  #[Post('json')]
+  public function inspectJson(RequestInterface $request): Response
+  {
+    return Response::current()->jsonRaw([
+      'body' => $request->getBody(),
+      'session_active' => session_status() === PHP_SESSION_ACTIVE,
+    ]);
+  }
+
+  #[Post('ignore-json')]
+  public function ignoreJson(): Response
+  {
+    return Response::current()->jsonRaw(['ok' => true]);
   }
 
   #[Get('session/regenerate')]
@@ -490,7 +506,7 @@ class RuntimeCest
     $refreshRequestScope = new \ReflectionMethod($app, 'refreshRequestScope');
     $refreshRequestScope->invoke($app);
 
-    $request = Request::current();
+    $request = Request::resolveCurrent();
 
     $I->assertSame('/runtime-probe', $request->getPath());
     $I->assertSame(25, $request->getLimit());
@@ -611,6 +627,7 @@ class RuntimeCest
     RuntimeContext::set(HttpResponse::class, $response);
     RuntimeContext::set(Responder::class, $responder);
 
+    $I->assertSame($request, Request::resolveCurrent());
     $I->assertSame($request, Request::current());
     $I->assertSame($response, HttpResponse::current());
     $I->assertSame($responder, Responder::current());
@@ -1194,6 +1211,108 @@ class RuntimeCest
     $I->assertNull(RuntimeContext::get(Responder::class));
   }
 
+  public function testStandardPhpRejectsMalformedJsonAndAllowsStatelessRequests(UnitTester $I): void
+  {
+    file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['CONTENT_TYPE'] = 'application/json; charset=UTF-8';
+    $_SERVER['REQUEST_URI'] = '/runtime-probe/json';
+
+    foreach (['{' => 400, '{"scalar":"123","score":42}' => 201] as $body => $status) {
+      $app = AssegaiFactory::create(RuntimeAwareAppModule::class);
+      $app->setRuntimeRequestContext(new RuntimeRequestContext(server: $_SERVER, rawBody: $body));
+
+      ob_start();
+      try {
+        $app->run();
+        $response = (string)ob_get_contents();
+      } finally {
+        ob_end_clean();
+      }
+
+      $I->assertSame($status, http_response_code());
+      if ($status === 400) {
+        $I->assertStringContainsString('Invalid JSON request body.', $response);
+      } else {
+        $I->assertSame(
+          ['body' => ['scalar' => '123', 'score' => 42], 'session_active' => false],
+          json_decode($response, true, flags: JSON_THROW_ON_ERROR),
+        );
+      }
+    }
+  }
+
+  public function testOpenSwooleRejectsMalformedJsonWithoutStartingSessions(UnitTester $I): void
+  {
+    file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
+    $requests = [
+      $this->createFakeOpenSwooleRequest(
+        '/runtime-probe/json', '', [], method: 'POST', rawBody: '{"score":1}'
+      ),
+      $this->createFakeOpenSwooleRequest(
+        '/runtime-probe/ignore-json', '', [], method: 'POST', rawBody: '{'
+      ),
+      $this->createFakeOpenSwooleRequest(
+        '/runtime-probe/ignore-json', '', [], method: 'POST', rawBody: '{"broken":'
+      ),
+      $this->createFakeOpenSwooleRequest(
+        '/runtime-probe/json', '', [], method: 'POST', rawBody: '"123"'
+      ),
+    ];
+    $responses = [
+      $this->createFakeOpenSwooleResponse(),
+      $this->createFakeOpenSwooleResponse(),
+      $this->createFakeOpenSwooleResponse(),
+      $this->createFakeOpenSwooleResponse(),
+    ];
+    $server = new class($requests, $responses) implements OpenSwooleHttpServerInterface {
+      private array $handlers = [];
+
+      public function __construct(private array $requests, private array $responses)
+      {
+      }
+
+      public function set(array $settings): void
+      {
+      }
+
+      public function on(string $event, callable $handler): void
+      {
+        $this->handlers[$event] = $handler;
+      }
+
+      public function start(): void
+      {
+        ($this->handlers['workerStart'])();
+        foreach ($this->requests as $index => $request) {
+          ($this->handlers['request'])($request, $this->responses[$index]);
+        }
+        ($this->handlers['workerExit'])();
+      }
+    };
+    $runtime = new OpenSwooleHttpRuntime(serverFactory: $this->createFakeOpenSwooleFactory($server));
+    $app = AssegaiFactory::create(RuntimeAwareAppModule::class, $runtime);
+    $app->enableCors(static function (RequestInterface $request): array {
+      if ($request->header('X-Inspect-Body') !== '') {
+        $request->getBody();
+      }
+      return ['origin' => ['https://console.example.com']];
+    });
+    $requests[1]->header['origin'] = 'https://console.example.com';
+    $requests[2]->header['x-inspect-body'] = 'true';
+    $app->run();
+
+    $I->assertSame([201, 400, 400, 201], array_column($responses, 'status'));
+    $I->assertStringContainsString('Invalid JSON request body.', $responses[1]->body);
+    $I->assertStringContainsString('Invalid JSON request body.', $responses[2]->body);
+    $I->assertSame('https://console.example.com', $responses[1]->headers['Access-Control-Allow-Origin'] ?? null);
+    $I->assertSame(['body' => ['score' => 1], 'session_active' => false], json_decode($responses[0]->body, true));
+    $I->assertSame(['body' => ['scalar' => '123'], 'session_active' => false], json_decode($responses[3]->body, true));
+    foreach ($responses as $response) {
+      $I->assertArrayNotHasKey('Set-Cookie', $response->headers);
+    }
+  }
+
   public function testOpenSwooleRuntimeCanResolveNumericHookFlagListsIntoBitmasks(UnitTester $I): void
   {
     $expectedHookFlags = 4 | 8;
@@ -1679,9 +1798,11 @@ class RuntimeCest
     array $query,
     array $cookies = [],
     string $remoteAddress = '127.0.0.1',
+    string $method = 'GET',
+    string $rawBody = '',
   ): object
   {
-    return new class($path, $queryString, $query, $cookies, $remoteAddress) {
+    return new class($path, $queryString, $query, $cookies, $remoteAddress, $method, $rawBody) {
       public array $server;
       public array $header = [
         'host' => 'runtime.local',
@@ -1697,10 +1818,12 @@ class RuntimeCest
         array $query,
         array $cookies,
         string $remoteAddress,
+        string $method,
+        private readonly string $rawBody,
       )
       {
         $this->server = [
-          'request_method' => 'GET',
+          'request_method' => $method,
           'request_uri' => $path,
           'query_string' => $queryString,
           'remote_addr' => $remoteAddress,
@@ -1708,11 +1831,14 @@ class RuntimeCest
         ];
         $this->get = $query;
         $this->cookie = $cookies;
+        if ($rawBody !== '') {
+          $this->header['content-type'] = 'application/json';
+        }
       }
 
       public function rawContent(): string
       {
-        return '';
+        return $this->rawBody;
       }
     };
   }
