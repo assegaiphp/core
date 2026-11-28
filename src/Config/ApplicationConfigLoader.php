@@ -26,6 +26,7 @@ final class ApplicationConfigLoader
     $filenames[] = 'local.php';
     $filenames[] = 'secure.php';
     $config = [];
+    $readFragment = static fn (string $filename): mixed => require $filename;
 
     foreach ($filenames as $filename) {
       $path = $paths?->configurationFile($filename) ?? Paths::join($configDirectory, $filename);
@@ -34,7 +35,7 @@ final class ApplicationConfigLoader
         continue;
       }
 
-      $fragment = require $path;
+      $fragment = $readFragment($path);
 
       if (!is_array($fragment)) {
         throw new ConfigurationException("Configuration file must return an array: {$path}");

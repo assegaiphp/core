@@ -11,6 +11,7 @@ final class RuntimeRequestContext
    * @param array<string, mixed> $cookies
    * @param array<string, mixed> $files
    * @param string|null $rawBody
+   * @param string $remoteIpFallback Display fallback for the legacy getRemoteIp() accessor.
    */
   public function __construct(
     public readonly array $server = [],
@@ -19,6 +20,7 @@ final class RuntimeRequestContext
     public readonly array $cookies = [],
     public readonly array $files = [],
     public readonly ?string $rawBody = null,
+    public readonly string $remoteIpFallback = '::1',
   )
   {
   }

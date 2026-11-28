@@ -14,6 +14,7 @@ use Assegai\Core\Development\ReloadState;
 use Assegai\Core\Enumerations\EventChannel;
 use Assegai\Core\Enumerations\Http\ContentType;
 use Assegai\Core\Events\Event;
+use Assegai\Core\Exceptions\ConfigurationException;
 use Assegai\Core\Exceptions\Container\ContainerException;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Exceptions\Handlers\DefaultErrorHandler;
@@ -42,6 +43,9 @@ use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Assegai\Core\Http\Responses\Responders\Responder;
 use Assegai\Core\Http\Responses\Response;
+use Assegai\Core\Http\Sessions\IsolatedSessionDirectory;
+use Assegai\Core\Http\Sessions\SessionEnvironment;
+use Assegai\Core\Http\Sessions\SessionPolicy;
 use Assegai\Core\Interfaces\AppInterface;
 use Assegai\Core\Interfaces\HttpRuntimeInterface;
 use Assegai\Core\Interfaces\IAssegaiInterceptor;
@@ -198,6 +202,8 @@ class App implements AppInterface
     protected ResponseEmitterInterface $responseEmitter;
     protected readonly ApplicationPaths $paths;
     private ?string $previousSessionSavePath = null;
+    private ?SessionEnvironment $previousSessionEnvironment = null;
+    private ?SessionPolicy $activeSessionPolicy = null;
     private ?ReloadState $developmentReload = null;
 
     /**
@@ -438,25 +444,28 @@ class App implements AppInterface
      */
     protected function closeSessionForCurrentRequest(): void
     {
-        if (!$this->isSessionEnabled()) {
+        if ($this->previousSessionEnvironment === null && ($this->hasHostSessionPolicies() || !$this->isSessionEnabled())) {
             return;
         }
 
-        $this->prepareLongLivedRuntimeSessionCookie();
-
-        if (session_status() !== PHP_SESSION_ACTIVE) {
+        try {
+            $this->prepareManualSessionCookie();
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+        } finally {
             $this->restoreSessionSavePath();
             $this->sessionStartedForRequest = false;
-            $this->applyPendingSessionCookieHeader();
-            $this->clearLongLivedRuntimeSessionState();
-            return;
+            if ($this->previousSessionEnvironment !== null) {
+                $environment = $this->previousSessionEnvironment;
+                $this->previousSessionEnvironment = null;
+                $this->activeSessionPolicy = null;
+                $environment->restore();
+            } else {
+                $this->clearLongLivedRuntimeSessionState();
+            }
         }
-
-        session_write_close();
-        $this->restoreSessionSavePath();
-        $this->sessionStartedForRequest = false;
         $this->applyPendingSessionCookieHeader();
-        $this->clearLongLivedRuntimeSessionState();
     }
 
     /**
@@ -887,6 +896,9 @@ class App implements AppInterface
         } catch (Throwable $exception) {
             $this->handleThrowable($exception);
         } finally {
+            if ($this->previousSessionEnvironment !== null) {
+                $this->closeSessionForCurrentRequest();
+            }
             $this->clearRequestScopedRuntimeContext();
             $this->router->resetRequestState();
             $this->activatedController = null;
@@ -1261,7 +1273,22 @@ class App implements AppInterface
      */
     protected function startSessionForCurrentRequest(): void
     {
-        if (!$this->isSessionEnabled()) {
+        $sessionConfig = $this->getSessionConfig();
+        $hasHostPolicies = $this->hasHostSessionPolicies();
+        $policy = SessionPolicy::resolve(
+            $sessionConfig,
+            $this->request->getHostName(),
+            (string)($sessionConfig['name'] ?? session_name()),
+        );
+        if ($hasHostPolicies && session_status() === PHP_SESSION_ACTIVE) {
+            throw new ConfigurationException('Host session policies require Core to own PHP session startup.');
+        }
+        if (!$policy->isEnabled()) {
+            if ($hasHostPolicies && session_status() === PHP_SESSION_NONE) {
+                $this->previousSessionEnvironment = SessionEnvironment::capture();
+                unset($_SESSION);
+                session_id('');
+            }
             return;
         }
 
@@ -1270,23 +1297,37 @@ class App implements AppInterface
         }
 
         if (session_status() === PHP_SESSION_DISABLED) {
+            if ($policy->namespace !== null) {
+                throw new ConfigurationException('Isolated sessions require PHP sessions to be available.');
+            }
             return;
         }
 
+        $sessionConfig = $policy->options;
+        $directory = $policy->namespace === null ? null : IsolatedSessionDirectory::resolve($this->paths, $policy->namespace);
+        if ($hasHostPolicies) {
+            $this->previousSessionEnvironment = SessionEnvironment::capture();
+            $this->activeSessionPolicy = $policy;
+        }
+
         // Leave custom handlers and legacy server-managed paths alone.
-        if ($this->paths->hasExplicitStateDirectory && session_module_name() === 'files') {
+        if ($directory === null && $this->paths->hasExplicitStateDirectory && session_module_name() === 'files') {
             $directory = Paths::getSessionDirectory();
             if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
                 throw new InvalidArgumentException('The application session directory could not be created.');
             }
+        }
+        if ($directory !== null) {
             $previous = session_save_path($directory);
             if ($previous === false) {
                 throw new InvalidArgumentException('The application session directory could not be selected.');
             }
-            $this->previousSessionSavePath = $previous;
+            if (!$hasHostPolicies) {
+                $this->previousSessionSavePath = $previous;
+            }
         }
 
-        $sessionName = $this->appConfig?->get('session.name', null);
+        $sessionName = $sessionConfig['name'] ?? null;
 
         if (is_string($sessionName) && $sessionName !== '') {
             if (!preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/D', $sessionName)) {
@@ -1298,13 +1339,13 @@ class App implements AppInterface
             }
         }
 
-        $sessionLimiter = $this->appConfig->get('session.limit', null);
+        $sessionLimiter = $sessionConfig['limit'] ?? null;
 
         if (!in_array($sessionLimiter, [null, 'public', 'private_no_expire', 'private', 'nocache'], true)) {
             $sessionLimiter = null;
         }
 
-        $sessionExpire = $this->appConfig->get('session.expire', null);
+        $sessionExpire = $sessionConfig['expire'] ?? null;
 
         if (!is_numeric($sessionExpire)) {
             $sessionExpire = null;
@@ -1320,28 +1361,42 @@ class App implements AppInterface
         ini_set('session.use_only_cookies', '1');
         session_set_cookie_params($cookieParams);
         ini_set('session.use_strict_mode', '1');
-
-        $isLongLivedRuntime = $this->isLongLivedRuntime();
-        $incomingSessionId = null;
-
-        if ($isLongLivedRuntime) {
-            $incomingSessionId = $this->resolveIncomingSessionId();
-            session_id($incomingSessionId ?? '');
+        if ($policy->namespace !== null && ini_get('session.use_strict_mode') !== '1') {
+            throw new ConfigurationException('Isolated sessions require PHP session strict mode.');
         }
 
-        $sessionOptions = $isLongLivedRuntime
+        $managesCookie = $hasHostPolicies || $this->isLongLivedRuntime();
+        if ($managesCookie) {
+            session_id($this->resolveIncomingSessionId() ?? '');
+        }
+
+        $sessionOptions = $managesCookie
             ? ['use_cookies' => false]
             : [];
 
         if (session_start($sessionOptions)) {
             $this->sessionStartedForRequest = true;
             broadcast(EventChannel::SESSION_START, new Event());
+        } elseif ($policy->namespace !== null) {
+            throw new ConfigurationException('The isolated session could not be started.');
         }
+    }
+
+    /** @return array<string, mixed> */
+    private function getSessionConfig(): array
+    {
+        $config = $this->appConfig?->get('session');
+        return is_array($config) ? $config : [];
+    }
+
+    private function hasHostSessionPolicies(): bool
+    {
+        return ($this->getSessionConfig()['hosts'] ?? []) !== [];
     }
 
     private function isSessionEnabled(): bool
     {
-        return $this->appConfig?->get('session.enabled', true) !== false;
+        return ($this->getSessionConfig()['enabled'] ?? true) !== false;
     }
 
     private function isLongLivedRuntime(): bool
@@ -1349,9 +1404,9 @@ class App implements AppInterface
         return strtolower($this->runtime->getName()) !== 'php';
     }
 
-    private function prepareLongLivedRuntimeSessionCookie(): void
+    private function prepareManualSessionCookie(): void
     {
-        if (!$this->sessionStartedForRequest || !$this->isLongLivedRuntime()) {
+        if (!$this->sessionStartedForRequest || ($this->activeSessionPolicy === null && !$this->isLongLivedRuntime())) {
             return;
         }
 
@@ -1418,8 +1473,7 @@ class App implements AppInterface
      */
     private function resolveSessionCookieParameters(): array
     {
-        $sessionConfig = $this->appConfig?->get('session', []);
-        $sessionConfig = is_array($sessionConfig) ? $sessionConfig : [];
+        $sessionConfig = $this->activeSessionPolicy?->options ?? $this->getSessionConfig();
         $configuredSecure = $sessionConfig['cookieSecure'] ?? $sessionConfig['cookie_secure'] ?? null;
         $sameSite = ucfirst(strtolower((string)($sessionConfig['cookieSameSite'] ?? $sessionConfig['cookie_samesite'] ?? 'Lax')));
 

@@ -63,6 +63,56 @@ With this setting, Core skips PHP session startup and session cookies in both
 the standard PHP and OpenSwoole runtimes. PHP's `session.auto_start` setting
 and any session startup in application code are configured separately.
 
+## Give an admin host its own session
+
+Use `session.hosts` when one application serves an admin host and a public
+site. Each enabled host gets a separate cookie name and its own session
+store. The top-level settings apply to hosts outside the map.
+
+```php
+<?php
+
+return [
+  'session' => [
+    'name' => 'PublicSession',
+    'hosts' => [
+      'admin.example.com' => [
+        'name' => 'AdminSession',
+        'namespace' => 'admin',
+        'cookieSecure' => true,
+        'cookieHttpOnly' => true,
+        'cookieSameSite' => 'Lax',
+      ],
+      'api.example.com' => ['enabled' => false],
+    ],
+  ],
+];
+```
+
+Use up to 64 exact, lowercase hostnames without ports or wildcards. Core
+matches the same normalized hostname used for routing and honors forwarded
+headers from configured trusted proxies. Keep route guards on privileged
+routes.
+
+Choose a unique cookie name and a unique namespace for each enabled host.
+Namespace names contain up to 64 lowercase letters, digits, underscores or
+hyphens, starting with a letter or digit. Isolated cookies are host-only.
+The usual session cookie options apply. By default `Secure` follows the
+request scheme, `HttpOnly` is enabled, and `SameSite` is `Lax`.
+
+With PHP's `files` session handler, pass `ApplicationPaths` with an explicit,
+existing `stateDirectory` to the app factory. Choose a private location
+outside the application, runtime and web document roots. Core stores files
+under `sessions/host-<namespace>` in that directory. Leave PHP
+`session.auto_start` off and let Core start the session. An isolated host
+fails to start its session if the selected store is unavailable or PHP uses
+a custom session handler. A multi-server deployment must provide consistent
+access to the same private session storage across its workers.
+
+If you add an explicit state directory to an app that previously used PHP's
+default file storage, the app's default session store moves to
+`<stateDirectory>/sessions`.
+
 ## Add an authentication service
 
 The auth package does not decide how users are stored. The application repository remains responsible for loading the user and its password hash.
