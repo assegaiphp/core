@@ -2,6 +2,7 @@
 
 namespace Unit;
 
+use Assegai\Core\Development\ReloadSnapshot;
 use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Runtimes\OpenSwooleHttpRuntime;
@@ -195,6 +196,29 @@ class RequestCest
     foreach (["/bad%00path", "/bad%0apath", "/bad\rpath"] as $uri) {
       $I->expectThrowable(\Assegai\Core\Exceptions\Http\BadRequestException::class,
         fn() => $this->createRequest(server: ['REQUEST_URI' => $uri]));
+    }
+  }
+
+  public function testOpenSwoolePreservesVersionQueriesForManagedAssets(UnitTester $I): void
+  {
+    $asset = '/js/components.js';
+    $hash = hash('sha256', 'export {};');
+    $snapshot = new ReloadSnapshot('selected', [
+      $asset => ['url' => "$asset?v=$hash", 'sha256' => $hash],
+    ]);
+    $runtime = new OpenSwooleHttpRuntime();
+    $createContext = new \ReflectionMethod($runtime, 'createRuntimeRequestContext');
+
+    foreach (['v=old' => false, "v=$hash" => true] as $query => $accepted) {
+      $context = $createContext->invoke($runtime, (object)['server' => [
+        'request_uri' => $asset,
+        'query_string' => $query,
+      ]]);
+      $request = Request::createFromRuntimeContext($context);
+
+      $I->assertSame($asset, $request->getPath());
+      $I->assertSame("$asset?$query", $request->getUri());
+      $I->assertSame($accepted, $snapshot->acceptsAssetRequest($request->getUri()));
     }
   }
 
