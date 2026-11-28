@@ -416,14 +416,19 @@ class App implements AppInterface
 
         $this->response = Response::create();
         Response::setInstance($this->response);
-        $this->activeCorsOptions = $this->resolveCorsOptions($this->request);
+        $this->activeCorsOptions = null;
         $this->activeResponseEmitter = null;
-
-        $this->resetRequestScopedDependencies();
-        $this->registerRequestScopedDependencies();
-        $this->responder->setEmitter($this->getActiveResponseEmitter());
         $this->sessionStartedForRequest = false;
         $this->pendingSessionCookieHeader = null;
+
+        try {
+            $this->activeCorsOptions = $this->resolveCorsOptions($this->request);
+        } finally {
+            // A request-dependent policy can fail before it returns its options.
+            $this->resetRequestScopedDependencies();
+            $this->registerRequestScopedDependencies();
+            $this->responder->setEmitter($this->getActiveResponseEmitter());
+        }
     }
 
     /**
@@ -433,6 +438,10 @@ class App implements AppInterface
      */
     protected function closeSessionForCurrentRequest(): void
     {
+        if (!$this->isSessionEnabled()) {
+            return;
+        }
+
         $this->prepareLongLivedRuntimeSessionCookie();
 
         if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -830,6 +839,8 @@ class App implements AppInterface
     {
         try {
             $this->refreshRequestScope();
+            // Reject invalid JSON before dispatch, even when nobody reads the body.
+            $this->request->validateBody();
             broadcast(EventChannel::APP_LISTENING_START, new Event($this->host));
             if ($this->handleCorsPreflight()) {
                 return;
@@ -1250,6 +1261,10 @@ class App implements AppInterface
      */
     protected function startSessionForCurrentRequest(): void
     {
+        if (!$this->isSessionEnabled()) {
+            return;
+        }
+
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
@@ -1322,6 +1337,11 @@ class App implements AppInterface
             $this->sessionStartedForRequest = true;
             broadcast(EventChannel::SESSION_START, new Event());
         }
+    }
+
+    private function isSessionEnabled(): bool
+    {
+        return $this->appConfig?->get('session.enabled', true) !== false;
     }
 
     private function isLongLivedRuntime(): bool
