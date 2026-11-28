@@ -16,6 +16,7 @@ use Assegai\Core\Interfaces\AssegaiModuleInterface;
 use Assegai\Core\Interfaces\OnApplicationBootstrapInterface;
 use Assegai\Core\Interfaces\OnApplicationShutdownInterface;
 use Assegai\Core\Interfaces\OnModuleInitInterface;
+use Assegai\Core\Rendering\View;
 
 #[Module]
 class DummyAppModule implements AssegaiModuleInterface
@@ -53,6 +54,12 @@ class RuntimeProbeController
   public function readSession(): Response
   {
     return Response::current()->jsonRaw(['principal' => $_SESSION['principal'] ?? null]);
+  }
+
+  #[Get('session/view')]
+  public function renderSession(): View
+  {
+    return new View('session-probe');
   }
 
   #[Post('json')]
@@ -1099,6 +1106,10 @@ class RuntimeCest
     $state = sys_get_temp_dir() . '/assegai-host-session-' . bin2hex(random_bytes(8));
     mkdir($state, 0700);
     mkdir($state . '/config', 0700);
+    mkdir($state . '/source/Views', 0700, true);
+    file_put_contents($state . '/source/Views/session-probe.php', <<<'PHP'
+<span><?= $_SESSION['principal'] ?? 'anonymous' ?>|<?= session_name() ?>|<?= session_status() === PHP_SESSION_ACTIVE ? 'active' : 'closed' ?></span>
+PHP);
     file_put_contents($state . '/config/auth.php', <<<'PHP'
 <?php return ['session' => [
   'name' => 'PublicSession',
@@ -1129,6 +1140,7 @@ PHP);
         configurationDirectory: $state . '/config',
         stateDirectory: $state,
         environmentFile: null,
+        sourceDirectory: $state . '/source',
       ),
     );
     $emitter = new class implements ResponseEmitterInterface {
@@ -1150,7 +1162,8 @@ PHP);
         'REQUEST_SCHEME' => 'http',
       ], cookies: $cookies));
       $app->run();
-      return [json_decode($emitter->body, true, flags: JSON_THROW_ON_ERROR), $emitter->cookie];
+      $body = $action === 'view' ? $emitter->body : json_decode($emitter->body, true, flags: JSON_THROW_ON_ERROR);
+      return [$body, $emitter->cookie];
     };
     try {
       [, $public] = $request('public.example.test', 'write');
@@ -1166,6 +1179,12 @@ PHP);
 
       $I->assertSame([['principal' => 'alice'], ''], $request('admin.example.test', 'read', ['AdminSession' => $adminId]));
       $I->assertSame([['principal' => 'alice'], ''], $request('public.example.test', 'read', ['PublicSession' => $publicId]));
+      [$adminView, $adminViewCookie] = $request('admin.example.test', 'view', ['AdminSession' => $adminId]);
+      [$publicView, $publicViewCookie] = $request('public.example.test', 'view', ['PublicSession' => $publicId]);
+      $I->assertStringContainsString('<span>alice|AdminSession|closed</span>', $adminView);
+      $I->assertStringContainsString('<span>alice|PublicSession|closed</span>', $publicView);
+      $I->assertSame('', $adminViewCookie);
+      $I->assertSame('', $publicViewCookie);
       [$adminReplay, $newAdmin] = $request('admin.example.test', 'read', ['AdminSession' => $publicId]);
       [$publicReplay, $newPublic] = $request('public.example.test', 'read', ['PublicSession' => $adminId]);
       $I->assertSame(['principal' => null], $adminReplay);

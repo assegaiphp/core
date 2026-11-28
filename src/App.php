@@ -36,6 +36,7 @@ use Assegai\Core\Http\Cors\CorsResponseEmitter;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Requests\RuntimeRequestContext;
+use Assegai\Core\Http\Responses\Emitters\BeforeEmissionResponseEmitter;
 use Assegai\Core\Http\Responses\Emitters\PhpResponseEmitter;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponderInterface;
@@ -409,7 +410,7 @@ class App implements AppInterface
      */
     protected function refreshRequestScope(): void
     {
-        $this->closeSessionForCurrentRequest();
+        $this->finishSessionForCurrentRequest();
         $this->clearRequestScopedRuntimeContext();
         RuntimeContext::set(ApplicationPaths::class, $this->paths);
         $this->router->resetRequestState();
@@ -456,16 +457,23 @@ class App implements AppInterface
         } finally {
             $this->restoreSessionSavePath();
             $this->sessionStartedForRequest = false;
-            if ($this->previousSessionEnvironment !== null) {
-                $environment = $this->previousSessionEnvironment;
-                $this->previousSessionEnvironment = null;
-                $this->activeSessionPolicy = null;
-                $environment->restore();
-            } else {
+            if ($this->previousSessionEnvironment === null) {
                 $this->clearLongLivedRuntimeSessionState();
             }
         }
         $this->applyPendingSessionCookieHeader();
+    }
+
+    private function finishSessionForCurrentRequest(): void
+    {
+        try {
+            $this->closeSessionForCurrentRequest();
+        } finally {
+            $environment = $this->previousSessionEnvironment;
+            $this->previousSessionEnvironment = null;
+            $this->activeSessionPolicy = null;
+            $environment?->restore();
+        }
     }
 
     /**
@@ -563,6 +571,10 @@ class App implements AppInterface
             $emitter = $registeredEmitter instanceof ResponseEmitterInterface && $registeredEmitter !== $this->responseEmitter
                 ? $registeredEmitter
                 : $this->responseEmitter;
+        }
+
+        if ($this->hasHostSessionPolicies()) {
+            $emitter = BeforeEmissionResponseEmitter::wrap($emitter, $this->finishSessionForCurrentRequest(...));
         }
 
         if ($this->activeCorsOptions) {
@@ -896,12 +908,15 @@ class App implements AppInterface
         } catch (Throwable $exception) {
             $this->handleThrowable($exception);
         } finally {
-            if ($this->previousSessionEnvironment !== null) {
-                $this->closeSessionForCurrentRequest();
+            try {
+                if ($this->previousSessionEnvironment !== null) {
+                    $this->finishSessionForCurrentRequest();
+                }
+            } finally {
+                $this->clearRequestScopedRuntimeContext();
+                $this->router->resetRequestState();
+                $this->activatedController = null;
             }
-            $this->clearRequestScopedRuntimeContext();
-            $this->router->resetRequestState();
-            $this->activatedController = null;
         }
     }
 
