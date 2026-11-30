@@ -1890,6 +1890,7 @@ PHP);
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_SERVER['REQUEST_URI'] = '/images/binary-probe.png';
     $_SERVER['HTTP_ORIGIN'] = 'https://console.example.com';
+    $_SERVER['HTTP_RANGE'] = 'bytes=0-4';
     $_GET['path'] = 'images/binary-probe.png';
 
     if (function_exists('header_remove')) {
@@ -1908,7 +1909,7 @@ PHP);
         unlink($assetFilename);
       }
 
-      unset($_SERVER['HTTP_ORIGIN']);
+      unset($_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_RANGE']);
 
       if (function_exists('header_remove')) {
         header_remove();
@@ -1917,12 +1918,121 @@ PHP);
 
     $I->assertSame($assetFilename, $capturingEmitter->filename);
     $I->assertSame((string)strlen($assetContents), $capturingEmitter->response?->getHeader('Content-Length'));
+    $I->assertSame(200, $capturingEmitter->response?->getStatusCode());
+    $I->assertFalse($capturingEmitter->response?->hasHeader('Accept-Ranges'));
     $I->assertSame('image/png', $capturingEmitter->response?->getHeader('Content-Type'));
     $I->assertSame('nosniff', $capturingEmitter->response?->getHeader('X-Content-Type-Options'));
     $I->assertSame(
       'https://console.example.com',
       $capturingEmitter->response?->getHeader('Access-Control-Allow-Origin')
     );
+  }
+
+  public function testPublicResourceRangesUseOneContractWithTheOpenSwooleEmitter(UnitTester $I): void
+  {
+    $publicDirectory = $this->workingDirectory . '/public';
+    if (!is_dir($publicDirectory)) {
+      mkdir($publicDirectory, 0777, true);
+    }
+    $asset = $publicDirectory . '/range-test.txt';
+    $empty = $publicDirectory . '/empty-range-test.txt';
+    $contents = '0123456789';
+    file_put_contents($asset, $contents);
+    file_put_contents($empty, '');
+    $audio = [];
+    foreach (['m4a' => 'audio/mp4', 'weba' => 'audio/webm'] as $extension => $type) {
+      $filename = "quiet.$extension";
+      $bytes = base64_decode(file_get_contents(dirname(__DIR__) . "/Support/Data/media/$filename.base64"), strict: true);
+      $I->assertNotFalse($bytes);
+      file_put_contents("$publicDirectory/$filename", $bytes);
+      $audio[$filename] = [$bytes, $type];
+    }
+    $app = AssegaiFactory::createFromProject('Tests\\Runtime\\DummyAppModule', $this->workingDirectory);
+    $app->enableCors(['origin' => ['https://console.example.com']]);
+    $run = new \ReflectionMethod($app, 'runDefaultHttpLifecycle');
+    $cases = [
+      // Method, Range, status, Content-Range, Content-Length, emitted body.
+      ['GET', '', 200, null, '10', $contents],
+      ['GET', 'bytes=3-6', 206, 'bytes 3-6/10', '4', '3456'],
+      ['GET', 'bytes=000-000', 206, 'bytes 0-0/10', '1', '0'],
+      ['GET', 'Bytes=7-', 206, 'bytes 7-9/10', '3', '789'],
+      ['GET', 'bytes=-2', 206, 'bytes 8-9/10', '2', '89'],
+      ['GET', 'bytes=-9999999999999999999999', 206, 'bytes 0-9/10', '10', $contents],
+      ['GET', 'bytes=9-9999999999999999999999', 206, 'bytes 9-9/10', '1', '9'],
+      ['GET', 'bytes=10-', 416, 'bytes */10', '0', ''],
+      ['GET', 'bytes=9999999999999999999999-', 416, 'bytes */10', '0', ''],
+      ['GET', 'bytes=-0', 416, 'bytes */10', '0', ''],
+      ['GET', 'bytes=0-1,4-5', 200, null, '10', $contents],
+      ['GET', 'items=0-1', 200, null, '10', $contents],
+      ['GET', 'bytes=-', 200, null, '10', $contents],
+      ['GET', 'bytes=5-4', 200, null, '10', $contents],
+      ['GET', 'bytes=0-' . str_repeat('9', 1024), 200, null, '10', $contents],
+      ['GET', 'bytes=0-1', 200, null, '10', $contents, '"unknown-validator"'],
+      ['HEAD', '', 200, null, '10', ''],
+      ['HEAD', 'bytes=3-6', 200, null, '10', ''],
+      ['GET', 'bytes=0-1', 416, 'bytes */0', '0', '', '', '/empty-range-test.txt'],
+      ['GET', '', 200, null, '0', '', '', '/empty-range-test.txt'],
+    ];
+    foreach ($audio as $filename => [$bytes, $type]) {
+      $cases[] = ['GET', '', 200, null, (string)strlen($bytes), $bytes, '', "/$filename", $type];
+    }
+
+    try {
+      foreach ($cases as $case) {
+        [$method, $header, $status, $contentRange, $size, $body, $ifRange, $path, $type] =
+          $case + [6 => '', 7 => '/range-test.txt', 8 => 'text/plain'];
+        $target = new class {
+          public int $status = 0;
+          public array $headers = [];
+          public string $body = '';
+          public ?array $fileArguments = null;
+
+          public function status(int $status): void { $this->status = $status; }
+          public function header(string $key, string $value): void { $this->headers[$key] = $value; }
+          public function end(string $body): void { $this->body = $body; }
+          public function sendfile(string $filename, int $offset = 0, int $length = 0): bool
+          {
+            $this->fileArguments = [$offset, $length];
+            $this->body = $length === 0 ? file_get_contents($filename) : file_get_contents($filename, false, null, $offset, $length);
+            return true;
+          }
+        };
+
+        $app->setRuntimeRequestContext(new RuntimeRequestContext(
+          server: [
+            'REQUEST_METHOD' => $method,
+            'REQUEST_URI' => $path,
+            'HTTP_HOST' => 'localhost',
+            'HTTP_ORIGIN' => 'https://console.example.com',
+            'HTTP_RANGE' => $header,
+            'HTTP_IF_RANGE' => $ifRange,
+          ],
+          query: ['path' => ltrim($path, '/')],
+        ));
+        $app->setRuntimeResponseEmitter(new OpenSwooleResponseEmitter($target));
+        $run->invoke($app);
+
+        $I->assertSame($status, $target->status, "$method $header");
+        $I->assertSame('bytes', $target->headers['Accept-Ranges'] ?? null);
+        $I->assertSame($type, $target->headers['Content-Type'] ?? null);
+        $I->assertSame($size, $target->headers['Content-Length'] ?? null);
+        $I->assertSame($contentRange, $target->headers['Content-Range'] ?? null);
+        $I->assertSame('https://console.example.com', $target->headers['Access-Control-Allow-Origin'] ?? null);
+        $I->assertSame($body, $target->body);
+        if ($status === 206) {
+          $I->assertNotNull($target->fileArguments);
+          $I->assertSame((int)$size, $target->fileArguments[1]);
+        } elseif ($body === '') {
+          $I->assertNull($target->fileArguments);
+        }
+      }
+    } finally {
+      unlink($asset);
+      unlink($empty);
+      foreach (array_keys($audio) as $filename) {
+        unlink("$publicDirectory/$filename");
+      }
+    }
   }
 
   private function createFakeOpenSwooleRequest(

@@ -158,7 +158,7 @@ final class Paths
   public static function getMimeType(string $filename): string
   {
     $mimeType = mime_content_type($filename);
-    return match (pathinfo($filename, PATHINFO_EXTENSION)) {
+    return match (strtolower(pathinfo($filename, PATHINFO_EXTENSION))) {
       'js' => 'text/javascript',
       'json' => 'application/json',
       'css' => 'text/css',
@@ -171,7 +171,8 @@ final class Paths
       'ico' => 'image/vnd.microsoft.icon',
       'jpeg', 'jpg' => 'image/jpeg',
       'mp3' => 'audio/mpeg',
-      'mp4' => 'audio/mp4',
+      'm4a' => 'audio/mp4',
+      'mp4' => in_array($mimeType, ['audio/mp4', 'audio/x-m4a'], true) ? 'audio/mp4' : 'video/mp4',
       'mpeg' => 'video/mpeg',
       'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
       'odt' => 'application/vnd.oasis.opendocument.text',
@@ -186,7 +187,8 @@ final class Paths
       'ttf' => 'font/ttf',
       'txt' => 'text/plain',
       'wav' => 'audio/wav',
-      'weba', 'webm' => 'audio/webm',
+      'weba' => 'audio/webm',
+      'webm' => $mimeType === 'audio/webm' ? 'audio/webm' : 'video/webm',
       'webp' => 'image/webp',
       'woff' => 'font/woff',
       'woff2' => 'font/woff2',
