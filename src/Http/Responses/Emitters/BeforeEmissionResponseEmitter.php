@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Assegai\Core\Http\Responses\Emitters;
 
+use Assegai\Core\Http\Responses\FileByteRange;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
+use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Closure;
+use LogicException;
 
 /** Runs request cleanup after rendering and before the runtime sends a response. */
 class BeforeEmissionResponseEmitter implements ResponseEmitterInterface
@@ -21,7 +24,7 @@ class BeforeEmissionResponseEmitter implements ResponseEmitterInterface
   public static function wrap(ResponseEmitterInterface $emitter, Closure $beforeEmission): ResponseEmitterInterface
   {
     if ($emitter instanceof FileResponseEmitterInterface) {
-      return new class($emitter, $beforeEmission) extends BeforeEmissionResponseEmitter implements FileResponseEmitterInterface {
+      return new class($emitter, $beforeEmission) extends BeforeEmissionResponseEmitter implements RangedFileResponseEmitterInterface {
         public function __construct(
           private readonly FileResponseEmitterInterface $fileEmitter,
           Closure $beforeEmission,
@@ -33,6 +36,21 @@ class BeforeEmissionResponseEmitter implements ResponseEmitterInterface
         {
           ($this->beforeEmission)();
           $this->fileEmitter->emitFile($filename, $response);
+        }
+
+        public function supportsFileRanges(): bool
+        {
+          return $this->fileEmitter instanceof RangedFileResponseEmitterInterface &&
+            $this->fileEmitter->supportsFileRanges();
+        }
+
+        public function emitFileRange(string $filename, FileByteRange $range, ?ResponseInterface $response = null): void
+        {
+          if (!$this->fileEmitter instanceof RangedFileResponseEmitterInterface) {
+            throw new LogicException('The wrapped file emitter does not support byte ranges.');
+          }
+          ($this->beforeEmission)();
+          $this->fileEmitter->emitFileRange($filename, $range, $response);
         }
       };
     }
