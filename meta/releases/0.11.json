@@ -31,7 +31,7 @@
       "installConstraint": "~0.11.1"
     },
     "assegaiphp/core": {
-      "version": "0.11.3",
+      "version": "0.11.4",
       "installConstraint": "~0.11.1"
     },
     "assegaiphp/events": {
