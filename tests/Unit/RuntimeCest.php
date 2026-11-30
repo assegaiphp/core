@@ -1818,6 +1818,9 @@ PHP);
     $sourceAsset = $publicDirectory . '/debug.phps';
     $wellKnownDirectory = $publicDirectory . '/.well-known/acme-challenge';
     $wellKnownAsset = $wellKnownDirectory . '/token';
+    $wellKnownOther = dirname($wellKnownDirectory) . '/fixture.txt';
+    $alias = $publicDirectory . '/fixture-alias.txt';
+    $acmeAlias = $wellKnownDirectory . '/alias';
 
     if (!is_dir($wellKnownDirectory)) {
       @mkdir($wellKnownDirectory, 0777, true);
@@ -1828,6 +1831,9 @@ PHP);
     file_put_contents($scriptAsset, "<?php echo 'leak';");
     file_put_contents($sourceAsset, '<?php echo "source";');
     file_put_contents($wellKnownAsset, 'acme-token');
+    file_put_contents($wellKnownOther, 'well-known fixture');
+    $hasAlias = @symlink($hiddenAsset, $alias);
+    $hasAcmeAlias = @symlink($wellKnownAsset, $acmeAlias);
 
     $app = AssegaiFactory::createFromProject('Tests\\Runtime\\DummyAppModule', $this->workingDirectory);
     $resolvePublicResourcePath = new \ReflectionMethod($app, 'resolvePublicResourcePath');
@@ -1845,10 +1851,18 @@ PHP);
       $I->assertFalse($resolvedScriptAsset);
       $I->assertFalse($resolvedSourceAsset);
       $I->assertSame(realpath($wellKnownAsset), $resolvedWellKnownAsset);
+      $I->assertFalse($resolvePublicResourcePath->invoke($app, '/.well-known/fixture.txt'));
+      $I->assertFalse($resolvePublicResourcePath->invoke($app, '/.well-known/acme-challenge/token/'));
+      if ($hasAlias) {
+        $I->assertFalse($resolvePublicResourcePath->invoke($app, '/fixture-alias.txt'));
+      }
+      if ($hasAcmeAlias) {
+        $I->assertFalse($resolvePublicResourcePath->invoke($app, '/.well-known/acme-challenge/alias'));
+      }
       $I->assertFalse($resolvedTraversal);
     } finally {
-      foreach ([$safeAsset, $hiddenAsset, $scriptAsset, $sourceAsset, $wellKnownAsset] as $filename) {
-        if (is_file($filename)) {
+      foreach ([$alias, $acmeAlias, $safeAsset, $hiddenAsset, $scriptAsset, $sourceAsset, $wellKnownAsset, $wellKnownOther] as $filename) {
+        if (is_file($filename) || is_link($filename)) {
           unlink($filename);
         }
       }

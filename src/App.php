@@ -67,6 +67,8 @@ use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\Util\Debug\Log;
 use Assegai\Core\Util\Paths;
 use Assegai\Core\WebComponents\WebComponentConfiguration;
+use Assegai\Core\WebComponents\WebComponentReload;
+use Assegai\Core\WebComponents\WebComponentSupport;
 use Closure;
 use Exception;
 use InvalidArgumentException;
@@ -549,6 +551,7 @@ class App implements AppInterface
             array_key_exists('webComponents', $configuration) ? $configuration['webComponents'] : [],
             $this->activeDevelopmentReload()?->options->initial,
             runtimeRoot: $this->paths->runtimeRoot,
+            paths: $this->paths,
         ));
         if ($development = $this->activeDevelopmentReload()) {
             RuntimeContext::set(ReloadState::class, $development);
@@ -864,6 +867,9 @@ class App implements AppInterface
     {
         try {
             $this->refreshRequestScope();
+            if ($this->handleWebComponentReloadRequest()) {
+                return;
+            }
             // Reject invalid JSON before dispatch, even when nobody reads the body.
             $this->request->validateBody();
             broadcast(EventChannel::APP_LISTENING_START, new Event($this->host));
@@ -1034,8 +1040,9 @@ class App implements AppInterface
         }
 
         $relativePath = trim(str_replace('\\', '/', ltrim($requestPath, '/')), '/');
+        $acme = preg_match('~\A/\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}\z~', $requestPath) === 1;
 
-        if ($relativePath === '' || $this->containsHiddenPathSegment($relativePath)) {
+        if ($relativePath === '' || (!$acme && $this->containsHiddenPathSegment($relativePath))) {
             return false;
         }
 
@@ -1049,12 +1056,44 @@ class App implements AppInterface
         if (!$this->isPathInsideDirectory($resourcePath, $publicDirectory)) {
             return false;
         }
+        $resolvedRelative = str_replace(DIRECTORY_SEPARATOR, '/', substr($resourcePath, strlen($publicDirectory) + 1));
+        if ($acme) {
+            return $resolvedRelative === $relativePath
+                && in_array($this->request->getMethod(), [RequestMethod::GET, RequestMethod::HEAD], true)
+                ? $resourcePath
+                : false;
+        }
+        if ($this->containsHiddenPathSegment($resolvedRelative)) {
+            return false;
+        }
 
         if ($this->shouldBypassPublicResourceStreaming($resourcePath, $relativePath)) {
             return false;
         }
 
         return $resourcePath;
+    }
+
+    private function handleWebComponentReloadRequest(): bool
+    {
+        $group = WebComponentReload::groupForEndpoint($this->request->getPath());
+        if ($group === false || $this->activeDevelopmentReload() !== null) {
+            return false;
+        }
+        $emitter = $this->runtimeResponseEmitter ?? $this->responseEmitter;
+        $state = WebComponentSupport::getConfiguration()->getWatchState($group);
+        if ($state === null) {
+            $this->respondWithDevelopmentPayload('', 404, emitter: $emitter);
+            return true;
+        }
+        $method = $this->request->getMethod();
+        if ($method !== RequestMethod::GET && $method !== RequestMethod::HEAD) {
+            $this->respondWithDevelopmentPayload('', 405, emitter: $emitter);
+            return true;
+        }
+        $body = json_encode($state, JSON_THROW_ON_ERROR);
+        $this->respondWithDevelopmentPayload($body, 200, $method === RequestMethod::HEAD, $emitter);
+        return true;
     }
 
     private function handleDevelopmentReloadRequest(): bool
@@ -1073,7 +1112,12 @@ class App implements AppInterface
         return true;
     }
 
-    private function respondWithDevelopmentPayload(string $body, int $status, bool $head = false): void
+    private function respondWithDevelopmentPayload(
+        string $body,
+        int $status,
+        bool $head = false,
+        ?ResponseEmitterInterface $emitter = null,
+    ): void
     {
         $this->response->reset();
         $this->response->setStatus($status);
@@ -1084,8 +1128,11 @@ class App implements AppInterface
         if ($status === 405) {
             $this->response->setHeader('Allow', 'GET, HEAD');
         }
-        $this->closeSessionForCurrentRequest();
-        $this->getActiveResponseEmitter()->emit($head ? '' : $body, $this->response);
+        if ($emitter === null) {
+            $this->closeSessionForCurrentRequest();
+            $emitter = $this->getActiveResponseEmitter();
+        }
+        $emitter->emit($head ? '' : $body, $this->response);
     }
 
     /**
@@ -1096,8 +1143,8 @@ class App implements AppInterface
     {
         $segments = array_filter(explode('/', $relativePath), static fn(string $segment): bool => $segment !== '');
 
-        foreach ($segments as $index => $segment) {
-            if (str_starts_with($segment, '.') && !($index === 0 && $segment === '.well-known')) {
+        foreach ($segments as $segment) {
+            if (str_starts_with($segment, '.')) {
                 return true;
             }
         }
@@ -1112,14 +1159,9 @@ class App implements AppInterface
     protected function shouldBypassPublicResourceStreaming(string $resourcePath, string $relativePath): bool
     {
         $extension = strtolower(pathinfo($resourcePath, PATHINFO_EXTENSION));
-        $normalizedRelativePath = trim(str_replace('\\', '/', $relativePath), '/');
 
         if (in_array($extension, ['php', 'phtml', 'phar', 'inc'], true)) {
             return true;
-        }
-
-        if ($extension === '') {
-            return !str_starts_with($normalizedRelativePath, '.well-known/');
         }
 
         $allowedExtensions = [

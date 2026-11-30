@@ -1710,11 +1710,6 @@ parameters:
 			path: src/Util/Validator.php
 
 		-
-			message: "#^Offset 'interval' on array\\{bundleUrl\\: string, interval\\: int, markerUrl\\: string\\} on left side of \\?\\? always exists and is not nullable\\.$#"
-			count: 1
-			path: src/WebComponents/WebComponentSupport.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\WebSockets\\\\WsArgumentsHost\\:\\:getArgs\\(\\) return type has no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/WebSockets/WsArgumentsHost.php

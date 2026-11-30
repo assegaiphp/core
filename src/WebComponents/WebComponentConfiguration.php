@@ -2,6 +2,7 @@
 
 namespace Assegai\Core\WebComponents;
 
+use Assegai\Core\ApplicationPaths;
 use Assegai\Core\Util\Paths;
 use Assegai\Core\Development\ReloadSnapshot;
 use InvalidArgumentException;
@@ -19,14 +20,18 @@ final class WebComponentConfiguration
     private bool $bundleEnabled = true;
     private bool $hotReloadEnabled = true;
     private ?string $bundleUrl = null;
-    /** @var array{bundleUrl: string, interval: int, markerUrl: string}|null */
-    private ?array $hotReloadState = null;
+    private int $pollInterval = WebComponentSupport::DEFAULT_HOT_RELOAD_INTERVAL;
+    /** @var array<array-key, mixed> */
+    private array $groups = [];
+    /** @var array<string, array{active: true, version: string}|null> */
+    private array $watchStates = [];
 
     public function __construct(
         string $workingDirectory,
         mixed $overrides = [],
         private readonly ?ReloadSnapshot $development = null,
         private readonly ?string $runtimeRoot = null,
+        private readonly ?ApplicationPaths $paths = null,
     )
     {
         $this->workingDirectory = realpath($workingDirectory) ?: $workingDirectory;
@@ -55,11 +60,34 @@ final class WebComponentConfiguration
         return $this->hotReloadEnabled;
     }
 
-    /** @return array{bundleUrl: string, interval: int, markerUrl: string}|null */
+    /** @return array{bundleUrl: ?string, interval: int, markerUrl: string}|null */
     public function getHotReloadState(): ?array
     {
+        if ($this->getWatchState() === null) {
+            return null;
+        }
+        return [
+            'bundleUrl' => $this->bundleUrl,
+            'interval' => $this->pollInterval,
+            'markerUrl' => WebComponentReload::ENDPOINT,
+        ];
+    }
+
+    /** @return array{active: true, version: string}|null */
+    public function getWatchState(?string $group = null): ?array
+    {
+        if ($this->development !== null || $this->paths === null || !WebComponentReload::isLaunched()) {
+            return null;
+        }
         $this->resolve();
-        return $this->hotReloadState;
+        if (!$this->hotReloadEnabled || ($group !== null && !isset($this->groups[$group]))) {
+            return null;
+        }
+        $key = $group ?? '';
+        if (!array_key_exists($key, $this->watchStates)) {
+            $this->watchStates[$key] = WebComponentReload::read($this->paths, $group);
+        }
+        return $this->watchStates[$key];
     }
 
     private function resolve(): void
@@ -72,7 +100,9 @@ final class WebComponentConfiguration
         $this->bundleEnabled = ($config['enabled'] ?? true) !== false;
         $this->hotReloadEnabled = ($config['hotReload']['enabled'] ?? true) !== false;
         $this->bundleUrl = $this->resolveBundleUrl($config);
-        $this->hotReloadState = $this->development === null ? $this->resolveHotReloadState($config, $this->bundleUrl) : null;
+        $interval = $config['hotReload']['pollInterval'] ?? WebComponentSupport::DEFAULT_HOT_RELOAD_INTERVAL;
+        $this->pollInterval = is_int($interval) && $interval > 0 ? $interval : WebComponentSupport::DEFAULT_HOT_RELOAD_INTERVAL;
+        $this->groups = is_array($config['groups'] ?? null) ? $config['groups'] : [];
         $this->resolved = true;
     }
 
@@ -97,44 +127,6 @@ final class WebComponentConfiguration
         $publicUrl = $this->development?->resourcePath($url) ?? $url;
 
         return filter_var($url, FILTER_VALIDATE_URL) || is_file($this->publicPath($publicUrl)) ? $url : null;
-    }
-
-    /**
-     * @param array<string, mixed> $config
-     * @return array{bundleUrl: string, interval: int, markerUrl: string}|null
-     */
-    private function resolveHotReloadState(array $config, ?string $bundleUrl): ?array
-    {
-        $hotReload = is_array($config['hotReload'] ?? null) ? $config['hotReload'] : [];
-        if (($hotReload['enabled'] ?? true) === false) {
-            return null;
-        }
-
-        $markerUrl = self::normalizePublicUrl($hotReload['path'] ?? WebComponentSupport::DEFAULT_HOT_RELOAD_URL);
-        if ($markerUrl === null) {
-            return null;
-        }
-
-        $state = self::readJson($this->publicPath($markerUrl));
-        if (($state['active'] ?? false) !== true) {
-            return null;
-        }
-
-        $expiresAt = isset($state['expiresAt']) ? strtotime((string)$state['expiresAt']) : false;
-        if ($expiresAt !== false && $expiresAt < time()) {
-            return null;
-        }
-
-        $bundleUrl = self::normalizePublicUrl($state['bundleUrl'] ?? $bundleUrl);
-        if ($bundleUrl === null) {
-            return null;
-        }
-
-        return [
-            'bundleUrl' => $bundleUrl,
-            'interval' => (int)($state['interval'] ?? $hotReload['pollInterval'] ?? WebComponentSupport::DEFAULT_HOT_RELOAD_INTERVAL),
-            'markerUrl' => $markerUrl,
-        ];
     }
 
     /** @return array<string, mixed> */

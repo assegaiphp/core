@@ -13,7 +13,7 @@ use Assegai\Core\Development\ReloadState;
 final class WebComponentSupport
 {
     public const string DEFAULT_BUNDLE_URL = '/js/assegai-components.min.js';
-    public const string DEFAULT_HOT_RELOAD_URL = '/.assegai/wc-hot-reload.json';
+    public const string DEFAULT_HOT_RELOAD_URL = WebComponentReload::ENDPOINT;
     public const int DEFAULT_HOT_RELOAD_INTERVAL = 1000;
 
     private final function __construct()
@@ -103,7 +103,7 @@ final class WebComponentSupport
         return null;
     }
 
-    /** @param array{bundleUrl: string, interval: int, markerUrl: string}|null $state */
+    /** @param array{bundleUrl: ?string, interval: int, markerUrl: string}|null $state */
     private static function hotReloadTag(?array $state): string
     {
         if ($state === null) {
@@ -112,20 +112,18 @@ final class WebComponentSupport
 
         $jsonFlags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
         $markerUrl = json_encode($state['markerUrl'], $jsonFlags) ?: '""';
-        $bundleUrl = json_encode($state['bundleUrl'], $jsonFlags) ?: '""';
-        $interval = max(250, (int)($state['interval'] ?? self::DEFAULT_HOT_RELOAD_INTERVAL));
+        $interval = max(250, $state['interval']);
 
         return <<<HTML
 <script>
 (() => {
   const markerUrl = $markerUrl;
   const interval = $interval;
-  const bundleUrl = $bundleUrl;
   let version = null;
 
   const tick = async () => {
     try {
-      const markerResponse = await fetch(markerUrl + '?t=' + Date.now(), { cache: 'no-store' });
+      const markerResponse = await fetch(markerUrl, { cache: 'no-store', credentials: 'same-origin' });
 
       if (!markerResponse.ok) {
         window.setTimeout(tick, interval);
@@ -151,11 +149,6 @@ final class WebComponentSupport
       if (version === null) {
         version = nextVersion;
         window.setTimeout(tick, interval);
-        return;
-      }
-
-      if (marker.bundleUrl && marker.bundleUrl !== bundleUrl) {
-        window.location.reload();
         return;
       }
 
