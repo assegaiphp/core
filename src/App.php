@@ -962,9 +962,10 @@ class App implements AppInterface
         if ($this->activeDevelopmentReload() !== null) {
             $this->response->setHeader('Cache-Control', 'no-store');
         }
-        $contentLength = filesize($resourcePath);
+        $size = filesize($resourcePath);
+        $contentLength = is_int($size) && $size >= 0 ? $size : null;
 
-        if (is_int($contentLength) && $contentLength >= 0) {
+        if ($contentLength !== null) {
             $this->response->setHeader('Content-Length', (string)$contentLength);
         }
 
@@ -977,7 +978,7 @@ class App implements AppInterface
         }
 
         $method = $this->request->getMethod();
-        if (is_int($contentLength) && $contentLength >= 0 &&
+        if ($contentLength !== null &&
             $emitter instanceof RangedFileResponseEmitterInterface && $emitter->supportsFileRanges()) {
             $this->response->setHeader('Accept-Ranges', 'bytes');
             // Without representation validators, an If-Range request must receive the full file.
