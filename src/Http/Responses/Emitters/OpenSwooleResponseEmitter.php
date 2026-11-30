@@ -2,11 +2,12 @@
 
 namespace Assegai\Core\Http\Responses\Emitters;
 
-use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
+use Assegai\Core\Http\Responses\FileByteRange;
+use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use RuntimeException;
 
-class OpenSwooleResponseEmitter implements FileResponseEmitterInterface
+class OpenSwooleResponseEmitter implements RangedFileResponseEmitterInterface
 {
   public function __construct(
     private readonly object $target,
@@ -30,6 +31,21 @@ class OpenSwooleResponseEmitter implements FileResponseEmitterInterface
 
   public function emitFile(string $filename, ?ResponseInterface $response = null): void
   {
+    $this->sendFile($filename, $response);
+  }
+
+  public function supportsFileRanges(): bool
+  {
+    return method_exists($this->target, 'sendfile');
+  }
+
+  public function emitFileRange(string $filename, FileByteRange $range, ?ResponseInterface $response = null): void
+  {
+    $this->sendFile($filename, $response, $range);
+  }
+
+  private function sendFile(string $filename, ?ResponseInterface $response, ?FileByteRange $range = null): void
+  {
     if (method_exists($this->target, 'isWritable') && !$this->target->isWritable()) {
       return;
     }
@@ -42,7 +58,10 @@ class OpenSwooleResponseEmitter implements FileResponseEmitterInterface
       return;
     }
 
-    if ($this->target->sendfile($filename) === false) {
+    $sent = $range === null
+      ? $this->target->sendfile($filename)
+      : $this->target->sendfile($filename, $range->offset, $range->length);
+    if ($sent === false) {
       throw new RuntimeException('OpenSwoole failed to stream the response file.');
     }
   }

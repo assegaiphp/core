@@ -2,7 +2,10 @@
 
 namespace Tests\Unit;
 
+use Assegai\Core\Http\Responses\Emitters\BeforeEmissionResponseEmitter;
 use Assegai\Core\Http\Responses\Emitters\PhpResponseEmitter;
+use Assegai\Core\Http\Responses\FileByteRange;
+use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Assegai\Core\Http\Responses\Responders\JsonResponder;
@@ -96,6 +99,37 @@ class ResponseEmissionCest
 
     $I->assertCount(1, $emitter->emissions);
     $I->assertSame('3.1.0', json_decode($emitter->emissions[0]['body'], true)['openapi']);
+  }
+
+  public function testPhpResponseEmitterWritesOnlyTheRequestedBytes(UnitTester $I): void
+  {
+    $filename = tempnam(sys_get_temp_dir(), 'assegai-range-');
+    if ($filename === false) {
+      throw new \RuntimeException('Unable to create a temporary response file.');
+    }
+    $contents = str_repeat('0123456789abcdef', 5000);
+    file_put_contents($filename, $contents);
+    $level = ob_get_level();
+    $cleanupCalls = 0;
+    ob_start();
+    try {
+      $emitter = BeforeEmissionResponseEmitter::wrap(new PhpResponseEmitter(), static function () use (&$cleanupCalls): void {
+        if (ob_get_length() !== 0) {
+          throw new \LogicException('Response bytes reached the client before cleanup.');
+        }
+        ++$cleanupCalls;
+      });
+      $I->assertInstanceOf(RangedFileResponseEmitterInterface::class, $emitter);
+      $I->assertTrue($emitter->supportsFileRanges());
+      $emitter->emitFileRange($filename, new FileByteRange(7, 70001));
+      $I->assertSame(substr($contents, 7, 70001), ob_get_contents());
+      $I->assertSame(1, $cleanupCalls);
+    } finally {
+      if (ob_get_level() > $level) {
+        ob_end_clean();
+      }
+      unlink($filename);
+    }
   }
 
   public function testRedirectResponsesEmitOnceWithoutFallingThrough(UnitTester $I): void

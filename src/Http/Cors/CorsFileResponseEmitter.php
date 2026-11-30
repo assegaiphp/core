@@ -3,13 +3,16 @@
 namespace Assegai\Core\Http\Cors;
 
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
+use Assegai\Core\Http\Responses\FileByteRange;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
+use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use LogicException;
 
 /**
  * Applies CORS immediately before delegating file emission to the active runtime.
  */
-final readonly class CorsFileResponseEmitter implements FileResponseEmitterInterface
+final readonly class CorsFileResponseEmitter implements RangedFileResponseEmitterInterface
 {
   public function __construct(
     private FileResponseEmitterInterface $emitter,
@@ -29,6 +32,20 @@ final readonly class CorsFileResponseEmitter implements FileResponseEmitterInter
   {
     $this->applyCors($response);
     $this->emitter->emitFile($filename, $response);
+  }
+
+  public function supportsFileRanges(): bool
+  {
+    return $this->emitter instanceof RangedFileResponseEmitterInterface && $this->emitter->supportsFileRanges();
+  }
+
+  public function emitFileRange(string $filename, FileByteRange $range, ?ResponseInterface $response = null): void
+  {
+    if (!$this->emitter instanceof RangedFileResponseEmitterInterface) {
+      throw new LogicException('The wrapped file emitter does not support byte ranges.');
+    }
+    $this->applyCors($response);
+    $this->emitter->emitFileRange($filename, $range, $response);
   }
 
   private function applyCors(?ResponseInterface $response): void

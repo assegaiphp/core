@@ -139,6 +139,22 @@ $app->enableCors([
 
 The policy covers real preflight requests as well as successful and error responses. See [Cross-Origin Resource Sharing](./docs/cors.md) for every option and migration guidance.
 
+## Public files and media
+
+Put public media in your application's public directory. AssegaiPHP serves
+MP4 and WebM video as `video/mp4` and `video/webm`. Use `.m4a` for MP4 audio
+and `.weba` for WebM audio. If fileinfo identifies an audio-only MP4 or WebM
+under the video extension, AssegaiPHP uses the corresponding audio type.
+
+In the PHP and OpenSwoole runtimes, a valid single byte range on a `GET` for a
+public file returns `206 Partial Content`. Closed, open-ended, and suffix ranges
+are supported; an unsatisfiable range returns `416`. Malformed, multi-range,
+or unsupported-unit requests receive the ordinary full response. A request
+with `If-Range` receives the full file because this path does not issue
+representation validators. `HEAD` returns the ordinary `GET` headers without
+a body and ignores `Range`. For production, you can also configure your web
+server or CDN to serve public files directly.
+
 ## Beyond JSON APIs
 
 The same application can render classic Twig views with `view(...)`, component-backed pages with `render(...)`, HTMX interactions, and hydrated Web Components. See [Pages and Components](./docs/pages-and-components.md).

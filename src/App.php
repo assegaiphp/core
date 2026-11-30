@@ -13,6 +13,7 @@ use Assegai\Core\Development\ReloadOptions;
 use Assegai\Core\Development\ReloadState;
 use Assegai\Core\Enumerations\EventChannel;
 use Assegai\Core\Enumerations\Http\ContentType;
+use Assegai\Core\Enumerations\Http\RequestMethod;
 use Assegai\Core\Events\Event;
 use Assegai\Core\Exceptions\ConfigurationException;
 use Assegai\Core\Exceptions\Container\ContainerException;
@@ -38,7 +39,10 @@ use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Http\Responses\Emitters\BeforeEmissionResponseEmitter;
 use Assegai\Core\Http\Responses\Emitters\PhpResponseEmitter;
+use Assegai\Core\Http\Responses\Enumerations\FileRangeOutcome;
+use Assegai\Core\Http\Responses\FileByteRange;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
+use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponderInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
@@ -972,6 +976,35 @@ class App implements AppInterface
             );
         }
 
+        $method = $this->request->getMethod();
+        if (is_int($contentLength) && $contentLength >= 0 &&
+            $emitter instanceof RangedFileResponseEmitterInterface && $emitter->supportsFileRanges()) {
+            $this->response->setHeader('Accept-Ranges', 'bytes');
+            // Without representation validators, an If-Range request must receive the full file.
+            if ($method === RequestMethod::GET && $this->request->header('If-Range') === '') {
+                $range = FileByteRange::resolve($this->request->header('Range'), $contentLength);
+                if ($range === FileRangeOutcome::Unsatisfiable) {
+                    $this->response->setStatus(416);
+                    $this->response->setHeader('Content-Range', "bytes */$contentLength");
+                    $this->response->setHeader('Content-Length', '0');
+                    $emitter->emit('', $this->response);
+                    return;
+                }
+                if ($range instanceof FileByteRange) {
+                    $this->response->setStatus(206);
+                    $this->response->setHeader('Content-Range', "bytes {$range->offset}-{$range->lastByte()}/$contentLength");
+                    $this->response->setHeader('Content-Length', (string)$range->length);
+                    $emitter->emitFileRange($resourcePath, $range, $this->response);
+                    return;
+                }
+            }
+        }
+
+        if ($method === RequestMethod::HEAD || $contentLength === 0) {
+            $emitter->emit('', $this->response);
+            return;
+        }
+
         $emitter->emitFile($resourcePath, $this->response);
     }
 
@@ -1106,6 +1139,7 @@ class App implements AppInterface
             'jpg',
             'js',
             'json',
+            'm4a',
             'map',
             'md',
             'mjs',
