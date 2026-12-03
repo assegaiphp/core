@@ -55,7 +55,11 @@ class WebComponentsCest
     putenv(WebComponentReload::LAUNCH_ENV);
     putenv(WebComponentReload::STATE_ENV);
     RuntimeContext::flush();
-    $this->workspace = sys_get_temp_dir() . '/assegai-web-components-' . uniqid('', true);
+    $tempDirectory = realpath(sys_get_temp_dir());
+    if ($tempDirectory === false) {
+      throw new \RuntimeException('Unable to resolve the temporary directory.');
+    }
+    $this->workspace = $tempDirectory . '/assegai-web-components-' . uniqid('', true);
     $componentBasename = 'TestWebComponentPage' . str_replace('.', '', uniqid('', true));
     $componentFilename = $componentBasename . '.php';
     $templateFilename = $componentBasename . '.twig';

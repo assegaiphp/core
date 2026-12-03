@@ -153,11 +153,14 @@ final class Paths
    * Returns the mime type of the given file.
    *
    * @param string $filename The filename to get the mime type of.
+   * @param string|null $filePrefix Sample from an already opened file, when available.
    * @return string The mime type of the given file.
    */
-  public static function getMimeType(string $filename): string
+  public static function getMimeType(string $filename, ?string $filePrefix = null): string
   {
-    $mimeType = mime_content_type($filename);
+    $mimeType = $filePrefix === null
+      ? mime_content_type($filename)
+      : (new \finfo(FILEINFO_MIME_TYPE))->buffer($filePrefix);
     return match (strtolower(pathinfo($filename, PATHINFO_EXTENSION))) {
       'js' => 'text/javascript',
       'json' => 'application/json',

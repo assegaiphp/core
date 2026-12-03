@@ -11,11 +11,6 @@ parameters:
 			path: src/App.php
 
 		-
-			message: "#^Comparison operation \"\\>\\=\" between int\\<0, max\\> and 0 is always true\\.$#"
-			count: 1
-			path: src/App.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\App\\:\\:getModuleTokens\\(\\) return type with generic class ReflectionAttribute does not specify its types\\: T$#"
 			count: 1
 			path: src/App.php

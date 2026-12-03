@@ -40,12 +40,15 @@ use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Http\Responses\Emitters\BeforeEmissionResponseEmitter;
 use Assegai\Core\Http\Responses\Emitters\PhpResponseEmitter;
 use Assegai\Core\Http\Responses\Enumerations\FileRangeOutcome;
+use Assegai\Core\Http\Responses\Exceptions\CommittedFileResponseException;
 use Assegai\Core\Http\Responses\FileByteRange;
+use Assegai\Core\Http\Responses\FileResponseStream;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponderInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use Assegai\Core\Http\Responses\Interfaces\StreamFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Responders\Responder;
 use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Http\Sessions\IsolatedSessionDirectory;
@@ -961,19 +964,28 @@ class App implements AppInterface
      */
     protected function respondWithPublicResource(string $resourcePath): void
     {
+        $file = FileResponseStream::open($resourcePath);
+        try {
+            $this->emitPublicResource($resourcePath, $file);
+        } catch (CommittedFileResponseException $exception) {
+            // A second response would append an error body to the file that was already sent.
+            error_log($exception->getMessage());
+        } finally {
+            $file->close();
+        }
+    }
+
+    private function emitPublicResource(string $resourcePath, FileResponseStream $file): void
+    {
         $this->response->reset();
         $this->response->setBody('');
-        $this->response->setHeader('Content-Type', Paths::getMimeType($resourcePath));
+        $this->response->setHeader('Content-Type', Paths::getMimeType($resourcePath, $file->readPrefix()));
         $this->response->setHeader('X-Content-Type-Options', 'nosniff');
         if ($this->activeDevelopmentReload() !== null) {
             $this->response->setHeader('Cache-Control', 'no-store');
         }
-        $size = filesize($resourcePath);
-        $contentLength = is_int($size) && $size >= 0 ? $size : null;
-
-        if ($contentLength !== null) {
-            $this->response->setHeader('Content-Length', (string)$contentLength);
-        }
+        $contentLength = $file->size;
+        $this->response->setHeader('Content-Length', (string)$contentLength);
 
         $emitter = $this->getActiveResponseEmitter();
 
@@ -984,8 +996,8 @@ class App implements AppInterface
         }
 
         $method = $this->request->getMethod();
-        if ($contentLength !== null &&
-            $emitter instanceof RangedFileResponseEmitterInterface && $emitter->supportsFileRanges()) {
+        $stream = $emitter instanceof StreamFileResponseEmitterInterface && $emitter->supportsFileStreams() ? $emitter : null;
+        if ($emitter instanceof RangedFileResponseEmitterInterface && $emitter->supportsFileRanges()) {
             $this->response->setHeader('Accept-Ranges', 'bytes');
             // Without representation validators, an If-Range request must receive the full file.
             if ($method === RequestMethod::GET && $this->request->header('If-Range') === '') {
@@ -1001,7 +1013,11 @@ class App implements AppInterface
                     $this->response->setStatus(206);
                     $this->response->setHeader('Content-Range', "bytes {$range->offset}-{$range->lastByte()}/$contentLength");
                     $this->response->setHeader('Content-Length', (string)$range->length);
-                    $emitter->emitFileRange($resourcePath, $range, $this->response);
+                    if ($stream !== null) {
+                        $stream->emitFileStream($file, $range, $this->response);
+                    } else {
+                        $emitter->emitFileRange($resourcePath, $range, $this->response);
+                    }
                     return;
                 }
             }
@@ -1012,7 +1028,11 @@ class App implements AppInterface
             return;
         }
 
-        $emitter->emitFile($resourcePath, $this->response);
+        if ($stream !== null) {
+            $stream->emitFileStream($file, new FileByteRange(0, $contentLength), $this->response);
+        } else {
+            $emitter->emitFile($resourcePath, $this->response);
+        }
     }
 
     /**

@@ -3,11 +3,15 @@
 namespace Tests\Unit;
 
 use Assegai\Core\Http\Responses\Emitters\BeforeEmissionResponseEmitter;
+use Assegai\Core\Http\Responses\Emitters\OpenSwooleResponseEmitter;
 use Assegai\Core\Http\Responses\Emitters\PhpResponseEmitter;
+use Assegai\Core\Http\Responses\Exceptions\CommittedFileResponseException;
 use Assegai\Core\Http\Responses\FileByteRange;
+use Assegai\Core\Http\Responses\FileResponseStream;
 use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use Assegai\Core\Http\Responses\Interfaces\StreamFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Responders\JsonResponder;
 use Assegai\Core\Http\Responses\Responders\Responder;
 use Assegai\Core\Http\Responses\Response;
@@ -145,6 +149,91 @@ class ResponseEmissionCest
     $I->assertCount(1, $emitter->emissions);
     $I->assertStringContainsString('Redirecting to', $emitter->emissions[0]['body']);
     $I->assertSame('/next', $emitter->emissions[0]['response']?->getRedirectUrl());
+  }
+
+  public function testOpenedResponseRetainsItsBytesAfterThePublicPathIsReplaced(UnitTester $I): void
+  {
+    if (PHP_OS_FAMILY === 'Windows') {
+      $I->markTestSkipped('Replacing a path with an open file handle is a POSIX fixture.');
+    }
+
+    $filename = tempnam(sys_get_temp_dir(), 'assegai-range-');
+    if ($filename === false) {
+      throw new \RuntimeException('Unable to create a temporary response file.');
+    }
+    file_put_contents($filename, '0123456789');
+    file_put_contents($filename . '.new', 'replacement');
+    $file = FileResponseStream::open($filename);
+    $emitter = BeforeEmissionResponseEmitter::wrap(new PhpResponseEmitter(), static function () use ($filename): void {
+      rename($filename . '.new', $filename);
+    });
+
+    ob_start();
+    try {
+      $I->assertSame(10, $file->size);
+      $I->assertInstanceOf(StreamFileResponseEmitterInterface::class, $emitter);
+      $I->assertTrue($emitter->supportsFileStreams());
+      $emitter->emitFileStream($file, new FileByteRange(5, 4));
+      $I->assertSame('5678', ob_get_contents());
+      $I->assertSame('replacement', file_get_contents($filename));
+    } finally {
+      ob_end_clean();
+      $file->close();
+      unlink($filename);
+      if (is_file($filename . '.new')) {
+        unlink($filename . '.new');
+      }
+    }
+  }
+
+  public function testInterruptedOpenSwooleStreamClosesWithoutASecondResponse(UnitTester $I): void
+  {
+    $filename = tempnam(sys_get_temp_dir(), 'assegai-range-');
+    if ($filename === false) {
+      throw new \RuntimeException('Unable to create a temporary response file.');
+    }
+    file_put_contents($filename, str_repeat('a', 131072));
+    $file = FileResponseStream::open($filename);
+    $target = new class($filename) {
+      public int $bytes = 0;
+      public bool $ended = false;
+      public bool $closed = false;
+
+      public function __construct(private readonly string $filename) {}
+
+      public function write(string $chunk): bool
+      {
+        $this->bytes += strlen($chunk);
+        file_put_contents($this->filename, '');
+        return true;
+      }
+
+      public function end(): bool
+      {
+        $this->ended = true;
+        return true;
+      }
+
+      public function close(): bool
+      {
+        $this->closed = true;
+        return true;
+      }
+    };
+
+    try {
+      $emitter = new OpenSwooleResponseEmitter($target);
+      $I->assertTrue($emitter->supportsFileStreams());
+      $I->expectThrowable(CommittedFileResponseException::class, fn () =>
+        $emitter->emitFileStream($file, new FileByteRange(0, $file->size))
+      );
+      $I->assertSame(65536, $target->bytes);
+      $I->assertTrue($target->closed);
+      $I->assertFalse($target->ended);
+    } finally {
+      $file->close();
+      unlink($filename);
+    }
   }
 
   /**

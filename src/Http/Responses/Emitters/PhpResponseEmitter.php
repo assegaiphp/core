@@ -3,12 +3,14 @@
 namespace Assegai\Core\Http\Responses\Emitters;
 
 use Assegai\Core\Exceptions\Http\HttpException;
+use Assegai\Core\Http\Responses\Exceptions\CommittedFileResponseException;
 use Assegai\Core\Http\Responses\FileByteRange;
-use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
+use Assegai\Core\Http\Responses\FileResponseStream;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use Assegai\Core\Http\Responses\Interfaces\StreamFileResponseEmitterInterface;
 use RuntimeException;
 
-class PhpResponseEmitter implements RangedFileResponseEmitterInterface
+class PhpResponseEmitter implements StreamFileResponseEmitterInterface
 {
   /**
    * @inheritDoc
@@ -23,7 +25,7 @@ class PhpResponseEmitter implements RangedFileResponseEmitterInterface
 
   public function emitFile(string $filename, ?ResponseInterface $response = null): void
   {
-    $this->emitFileStream($filename, $response);
+    $this->emitOpenedFile($filename, $response);
   }
 
   public function supportsFileRanges(): bool
@@ -33,38 +35,40 @@ class PhpResponseEmitter implements RangedFileResponseEmitterInterface
 
   public function emitFileRange(string $filename, FileByteRange $range, ?ResponseInterface $response = null): void
   {
-    $this->emitFileStream($filename, $response, $range);
+    $this->emitOpenedFile($filename, $response, $range);
   }
 
-  private function emitFileStream(string $filename, ?ResponseInterface $response, ?FileByteRange $range = null): void
+  public function supportsFileStreams(): bool
   {
-    $stream = @fopen($filename, 'rb');
+    return true;
+  }
 
-    if ($stream === false) {
-      throw new RuntimeException('Unable to open the response file for streaming.');
-    }
+  public function emitFileStream(FileResponseStream $file, FileByteRange $range, ?ResponseInterface $response = null): void
+  {
+    $chunks = $file->readChunks($range);
+    $chunks->current();
+    $this->emitMetadata($response);
 
     try {
-      if ($range !== null && fseek($stream, $range->offset) !== 0) {
-        throw new RuntimeException('Unable to seek to the start of the response file range.');
-      }
-      $this->emitMetadata($response);
-      if ($range === null) {
-        fpassthru($stream);
-        return;
-      }
-
-      $remaining = $range->length;
-      while ($remaining > 0) {
-        $chunk = fread($stream, min($remaining, 65536));
-        if ($chunk === false || $chunk === '') {
-          throw new RuntimeException('The response file ended before the requested range.');
-        }
+      foreach ($chunks as $chunk) {
         echo $chunk;
-        $remaining -= strlen($chunk);
+      }
+    } catch (RuntimeException $error) {
+      throw new CommittedFileResponseException('Unable to finish streaming the response file.', previous: $error);
+    }
+  }
+
+  private function emitOpenedFile(string $filename, ?ResponseInterface $response, ?FileByteRange $range = null): void
+  {
+    $file = FileResponseStream::open($filename);
+    try {
+      if ($range === null && $file->size === 0) {
+        $this->emitMetadata($response);
+      } else {
+        $this->emitFileStream($file, $range ?? new FileByteRange(0, $file->size), $response);
       }
     } finally {
-      fclose($stream);
+      $file->close();
     }
   }
 
