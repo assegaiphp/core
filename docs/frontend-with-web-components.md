@@ -298,19 +298,20 @@ return [
 ];
 ```
 
-These switches are independent. `enabled: false` suppresses the automatic module tag, not polling. `hotReload.enabled: false` suppresses polling even when an active watcher marker contains a bundle URL. Neither switch removes scripts explicitly configured through document properties or templates.
+The `enabled` switch controls the automatic module tag. The `hotReload.enabled` switch controls browser polling. Scripts added explicitly in document properties or templates use their own configuration.
 
 The supported application override fields are:
 
 - `enabled`: boolean, controls automatic bundle emission.
 - `bundleUrl`: non-empty string, overrides the workspace bundle URL or output path. A missing local file emits no automatic tag; it does not fall back to the default bundle.
-- `hotReload.enabled`: boolean, controls polling.
-- `hotReload.path`: non-empty string, changes the public watcher marker path.
-- `hotReload.pollInterval`: positive integer in milliseconds. The marker's interval still takes precedence, with a minimum effective interval of 250 ms.
+- `hotReload.enabled`: boolean, controls polling during an explicitly launched development session.
+- `hotReload.pollInterval`: positive integer in milliseconds, with a minimum effective interval of 250 ms.
 
 Omitted fields inherit workspace defaults. Invalid application override fields or types raise `InvalidArgumentException`; use a boolean `false`, not the string `'false'`. Build-only settings such as `prefix` and `output` remain in `assegai.json`.
 
-Both rendering engines and the `web_component_*` helpers share one project-bound configuration snapshot per App request. Workspace configuration and watcher state resolve lazily on first use, once per request. No override is written back to disk. With no application override, development bundling and hot reload continue to use the workspace defaults.
+Start the watcher and server with a compatible Console using `assegai serve --dev`. Console can select a private directory for watcher status through the process environment using `ASSEGAI_WC_STATE_DIR`. This selection applies only to the watcher. With no watcher-specific selection, Core uses the application's explicitly configured state directory. In development, local, and test environments the browser polls a same-origin endpoint and reloads after a successful build. The compiled development supervisor manages its own reload session.
+
+Upgrading from a public watcher marker? Remove the old `hotReload.path` setting, use a Console that supports private watcher state, and remove stale watcher files from `public/`. The bundle itself stays at its configured URL.
 
 ### Share selection and rendering configuration
 

@@ -3,10 +3,12 @@
 namespace Unit;
 
 use Assegai\Core\App;
+use Assegai\Core\ApplicationPaths;
 use Assegai\Core\AssegaiFactory;
 use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Config as FrameworkConfig;
 use Assegai\Core\Config\AppConfig;
+use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Assegai\Core\Rendering\Engines\ViewEngine;
@@ -16,6 +18,7 @@ use Assegai\Core\Rendering\View;
 use Assegai\Core\Rendering\ViewProperties;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\WebComponents\WebComponentConfiguration;
+use Assegai\Core\WebComponents\WebComponentReload;
 use Assegai\Core\WebComponents\WebComponentSupport;
 use InvalidArgumentException;
 use LogicException;
@@ -35,6 +38,9 @@ class WebComponentsCest
   private string|false $originalProjectRoot = false;
   private array $originalEnvironment = [];
   private array $originalServer = [];
+  private string|false $originalWatchLaunch = false;
+  private string|false $originalWatchState = false;
+  private ?ApplicationPaths $watchPaths = null;
 
   public function _before(UnitTester $I): void
   {
@@ -42,9 +48,18 @@ class WebComponentsCest
     $this->originalProjectRoot = getenv('ASSEGAI_WORKING_DIR');
     $this->originalEnvironment = $_ENV;
     $this->originalServer = $_SERVER;
+    $this->originalWatchLaunch = getenv(WebComponentReload::LAUNCH_ENV, local_only: true);
+    $this->originalWatchState = getenv(WebComponentReload::STATE_ENV, local_only: true);
+    $this->watchPaths = null;
     putenv('ASSEGAI_WORKING_DIR');
+    putenv(WebComponentReload::LAUNCH_ENV);
+    putenv(WebComponentReload::STATE_ENV);
     RuntimeContext::flush();
-    $this->workspace = sys_get_temp_dir() . '/assegai-web-components-' . uniqid('', true);
+    $tempDirectory = realpath(sys_get_temp_dir());
+    if ($tempDirectory === false) {
+      throw new \RuntimeException('Unable to resolve the temporary directory.');
+    }
+    $this->workspace = $tempDirectory . '/assegai-web-components-' . uniqid('', true);
     $componentBasename = 'TestWebComponentPage' . str_replace('.', '', uniqid('', true));
     $componentFilename = $componentBasename . '.php';
     $templateFilename = $componentBasename . '.twig';
@@ -125,6 +140,8 @@ TWIG
   {
     RuntimeContext::flush();
     putenv($this->originalProjectRoot === false ? 'ASSEGAI_WORKING_DIR' : 'ASSEGAI_WORKING_DIR=' . $this->originalProjectRoot);
+    putenv($this->originalWatchLaunch === false ? WebComponentReload::LAUNCH_ENV : WebComponentReload::LAUNCH_ENV . '=' . $this->originalWatchLaunch);
+    putenv($this->originalWatchState === false ? WebComponentReload::STATE_ENV : WebComponentReload::STATE_ENV . '=' . $this->originalWatchState);
     $_ENV = $this->originalEnvironment;
     $_SERVER = $this->originalServer;
     chdir($this->originalWorkingDirectory);
@@ -198,21 +215,14 @@ TWIG
       ],
     ]);
 
-    file_put_contents(
-      $this->workspace . '/public/.assegai/wc-hot-reload.json',
-      json_encode([
-        'active' => true,
-        'bundleUrl' => '/js/assegai-components.min.js',
-        'version' => 'build-1',
-        'interval' => 500,
-        'expiresAt' => gmdate(DATE_ATOM, time() + 300),
-      ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
-    );
+    $this->writeMarker();
+    $this->createApp();
 
     $tags = web_component_runtime_tags($this->workspace);
 
     $I->assertStringContainsString('<script type="module" src="/js/assegai-components.min.js"></script>', $tags);
-    $I->assertStringContainsString('/.assegai/wc-hot-reload.json', $tags);
+    $I->assertStringContainsString(WebComponentReload::ENDPOINT, $tags);
+    $I->assertStringContainsString('const interval = 500;', $tags);
     $I->assertStringContainsString('marker.version', $tags);
     $I->assertStringContainsString('window.location.reload()', $tags);
   }
@@ -231,21 +241,13 @@ TWIG
       ],
     ]);
 
-    file_put_contents(
-      $this->workspace . '/public/.assegai/wc-hot-reload.json',
-      json_encode([
-        'active' => false,
-        'bundleUrl' => '/js/assegai-components.min.js',
-        'version' => 'build-1',
-        'interval' => 500,
-        'expiresAt' => gmdate(DATE_ATOM, time() + 300),
-      ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
-    );
+    $this->writeMarker(['active' => false]);
+    $this->createApp();
 
     $tags = web_component_runtime_tags($this->workspace);
 
     $I->assertStringContainsString('<script type="module" src="/js/assegai-components.min.js"></script>', $tags);
-    $I->assertStringNotContainsString('/.assegai/wc-hot-reload.json', $tags);
+    $I->assertStringNotContainsString(WebComponentReload::ENDPOINT, $tags);
   }
 
   public function testTheDefaultTemplateEngineInjectsTheBundleAndExposesTheTwigHelper(UnitTester $I): void
@@ -548,15 +550,16 @@ PHP);
     $first = web_component_runtime_tags();
     $snapshot = WebComponentSupport::getConfiguration();
     $this->writeWorkspaceConfig(['webComponents' => ['bundleUrl' => '/assets/components.js']]);
-    $this->writeMarker(['bundleUrl' => '/changed.js']);
+    $this->writeMarker(['version' => 'next']);
     $I->assertSame($first, web_component_runtime_tags());
     $I->assertSame('/js/assegai-components.min.js', web_component_bundle_url());
     $I->assertSame($snapshot, WebComponentSupport::getConfiguration($this->workspace));
+    $I->assertSame('build-1', $snapshot->getWatchState()['version'] ?? null);
 
     (new ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
     $I->assertNotSame($snapshot, WebComponentSupport::getConfiguration());
     $I->assertSame('/assets/components.js', web_component_bundle_url());
-    $I->assertStringContainsString('/changed.js', web_component_runtime_tags());
+    $I->assertSame('next', WebComponentSupport::getConfiguration()->getWatchState()['version'] ?? null);
   }
 
   public function testApplicationPolicyAndRootDoNotLeakBetweenProjects(UnitTester $I): void
@@ -601,7 +604,7 @@ PHP);
       'enabled' => false, 'bundlePath' => 'public/assets/components.js',
       'hotReload' => ['enabled' => false, 'path' => 'public/assets/watch.json', 'pollInterval' => 900],
     ]]);
-    file_put_contents($this->workspace . '/public/assets/watch.json', '{"active":true,"version":"one"}');
+    $this->writeMarker();
     $this->writeAppConfig(['webComponents' => ['enabled' => false, 'hotReload' => ['enabled' => true]]]);
     $this->writeAppConfig(['webComponents' => ['enabled' => false, 'hotReload' => ['pollInterval' => 800]]], 'local');
     $this->writeAppConfig(['webComponents' => ['enabled' => true, 'hotReload' => ['pollInterval' => 600]]], 'secure');
@@ -610,7 +613,7 @@ PHP);
     $I->assertTrue($configuration->isBundleEnabled());
     $I->assertSame('/assets/components.js', $configuration->getBundleUrl());
     $I->assertSame([
-      'bundleUrl' => '/assets/components.js', 'interval' => 600, 'markerUrl' => '/assets/watch.json',
+      'bundleUrl' => '/assets/components.js', 'interval' => 600, 'markerUrl' => WebComponentReload::ENDPOINT,
     ], $configuration->getHotReloadState());
     $I->assertStringContainsString('const interval = 600;', web_component_runtime_tags());
   }
@@ -629,20 +632,134 @@ PHP);
 
   public function testInactiveExpiredAndMalformedMarkersCannotStartPolling(UnitTester $I): void
   {
-    foreach ([['active' => false], ['expiresAt' => gmdate(DATE_ATOM, time() - 300)]] as $state) {
+    foreach ([['active' => false], ['expiresAt' => gmdate(DATE_ATOM, time() - 300)], ['expiresAt' => 'tomorrow']] as $state) {
       $this->writeMarker($state);
+      $this->createApp();
       $I->assertSame('', WebComponentSupport::renderHotReloadTag($this->workspace));
     }
-    file_put_contents($this->workspace . '/public/.assegai/wc-hot-reload.json', '{invalid');
+    $filename = WebComponentReload::stateFilename($this->watchPaths);
+    file_put_contents($filename, '{invalid');
+    $this->createApp();
+    $I->assertSame('', WebComponentSupport::renderHotReloadTag($this->workspace));
+    file_put_contents($filename, str_repeat(' ', 4097));
+    $this->createApp();
     $I->assertSame('', WebComponentSupport::renderHotReloadTag($this->workspace));
   }
 
-  public function testMarkerUrlsCannotBreakOutOfThePollingScript(UnitTester $I): void
+  public function testPrivateMarkerMetadataCannotSetBrowserScriptUrls(UnitTester $I): void
   {
-    $this->writeMarker(['bundleUrl' => '/</script><script>alert(1)</script>.js']);
+    $this->writeMarker(['bundleUrl' => '/unexpected-bundle.js']);
+    $this->createApp();
     $tag = WebComponentSupport::renderHotReloadTag($this->workspace);
-    $I->assertSame(1, substr_count($tag, '</script>'));
-    $I->assertStringContainsString('\\u003C/script\\u003E', $tag);
+    $I->assertStringContainsString(WebComponentReload::ENDPOINT, $tag);
+    $I->assertStringNotContainsString('unexpected-bundle', $tag);
+  }
+
+  public function testPrivateMarkerEndpointsRequireADevelopmentLaunchAndExposeOnlyTheVersion(UnitTester $I): void
+  {
+    $this->writeWorkspaceConfig(['webComponents' => ['groups' => ['site' => ['output' => 'public/js/site.js']]]]);
+    $this->writeMarker(['bundleUrl' => '/ignore-me.js']);
+    $this->writeMarker(['version' => 'site-2'], 'site');
+    $this->writeMarker(['version' => 'hidden'], 'unconfigured');
+    $app = $this->createApp()->enableCors(['origin' => ['https://other.test']]);
+    $emitter = new class implements ResponseEmitterInterface {
+      public array $result = [];
+      public function emit(string $body, ?ResponseInterface $response = null): void
+      {
+        $this->result = [
+          'body' => $body,
+          'status' => $response?->getStatusCode(),
+          'cache' => $response?->getHeader('Cache-Control'),
+          'origin' => $response?->getHeader('Access-Control-Allow-Origin'),
+          'cookie' => $response?->getHeader('Set-Cookie'),
+          'allow' => $response?->getHeader('Allow'),
+        ];
+      }
+    };
+    $app->setRuntimeResponseEmitter($emitter);
+    $request = static function (string $path, string $method = 'GET') use ($app, $emitter): array {
+      $app->setRuntimeRequestContext(new RuntimeRequestContext(
+        server: [
+          'REQUEST_METHOD' => $method,
+          'REQUEST_URI' => $path,
+          'HTTP_HOST' => 'localhost',
+          'HTTP_ORIGIN' => 'https://other.test',
+        ],
+      ));
+      $app->run();
+      return $emitter->result;
+    };
+    $base = WebComponentReload::ENDPOINT;
+    foreach ([
+      [$base, 'GET', 200, '{"active":true,"version":"build-1"}'],
+      [$base . '/groups/site', 'GET', 200, '{"active":true,"version":"site-2"}'],
+      [$base . '/groups/unconfigured', 'GET', 404, ''],
+      [$base, 'HEAD', 200, ''],
+      [$base, 'POST', 405, ''],
+    ] as [$path, $method, $status, $body]) {
+      $result = $request($path, $method);
+      $I->assertSame($status, $result['status']);
+      $I->assertSame($body, $result['body']);
+      $I->assertSame('no-store', $result['cache']);
+      $I->assertEmpty($result['cookie']);
+      $I->assertEmpty($result['origin']);
+      if ($status === 405) {
+        $I->assertSame('GET, HEAD', $result['allow']);
+      }
+    }
+    $_ENV['ENV'] = 'PROD';
+    $I->assertSame(404, $request($base)['status']);
+    $_ENV['ENV'] = 'DEV';
+    putenv(WebComponentReload::LAUNCH_ENV);
+    $I->assertSame(404, $request($base)['status']);
+    putenv(WebComponentReload::LAUNCH_ENV . '=1');
+    $this->writeMarker(['active' => false]);
+    $I->assertSame(404, $request($base)['status']);
+  }
+
+  public function testPublicMarkerAndUnsafeStateLocationsCannotEnableDevelopmentPolling(UnitTester $I): void
+  {
+    $this->writeMarker();
+    $filename = WebComponentReload::stateFilename($this->watchPaths);
+    rename($filename, $this->workspace . '/public/.assegai/wc-hot-reload.json');
+    $this->createApp();
+    $I->assertSame('', WebComponentSupport::renderHotReloadTag());
+    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename(
+      new ApplicationPaths($this->workspace, stateDirectory: $this->workspace . '/public/.assegai'),
+    ));
+    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename($this->watchPaths, 'Site'));
+    if (@symlink($this->workspace . '/public/.assegai/wc-hot-reload.json', $filename)) {
+      $I->assertNull(WebComponentReload::read($this->watchPaths));
+      unlink($filename);
+    }
+  }
+
+  public function testWatcherProcessCanSelectPrivateStateWithoutReconfiguringTheApplication(UnitTester $I): void
+  {
+    $paths = new ApplicationPaths($this->workspace);
+    $state = $this->workspace . '/watch-only';
+    mkdir($state, 0700);
+    putenv(WebComponentReload::STATE_ENV . '=' . $state);
+    putenv(WebComponentReload::LAUNCH_ENV . '=1');
+    $_ENV['ENV'] = 'DEV';
+
+    $filename = WebComponentReload::stateFilename($paths);
+    $I->assertSame("$state/web-components/wc-hot-reload.json", $filename);
+    mkdir(dirname($filename), 0700);
+    file_put_contents($filename, json_encode([
+      'active' => true,
+      'version' => 'watcher',
+      'expiresAt' => gmdate(DATE_ATOM, time() + 300),
+    ], JSON_THROW_ON_ERROR));
+    $app = $this->createApp();
+    $I->assertFalse($app->getPaths()->hasExplicitStateDirectory);
+    $I->assertSame($paths->stateDirectory, $app->getPaths()->stateDirectory);
+    $I->assertSame('watcher', WebComponentSupport::getConfiguration()->getWatchState()['version'] ?? null);
+
+    foreach (['', 'watch-only', $this->workspace . '/public', $this->workspace . '/unavailable'] as $invalid) {
+      putenv(WebComponentReload::STATE_ENV . '=' . $invalid);
+      $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename($paths));
+    }
   }
 
   public function testLifecycleClearsConfigurationAfterAConfigurationFailure(UnitTester $I): void
@@ -697,7 +814,12 @@ PHP);
     $_SERVER['REQUEST_URI'] = '/';
     $_SERVER['HTTP_HOST'] = 'localhost';
     try {
-      return AssegaiFactory::createFromProject(WebComponentsAppModule::class, $root ?? $this->workspace);
+      $root ??= $this->workspace;
+      return AssegaiFactory::createFromProject(
+        WebComponentsAppModule::class,
+        $root,
+        paths: $root === $this->workspace ? $this->watchPaths : null,
+      );
     } finally {
       restore_error_handler();
       restore_exception_handler();
@@ -709,9 +831,19 @@ PHP);
     file_put_contents($this->workspace . '/config/' . $fragment . '.php', '<?php return ' . var_export($config, true) . ';');
   }
 
-  private function writeMarker(array $overrides = []): void
+  private function writeMarker(array $overrides = [], ?string $group = null): void
   {
-    file_put_contents($this->workspace . '/public/.assegai/wc-hot-reload.json', json_encode(array_replace([
+    if ($this->watchPaths === null) {
+      mkdir($this->workspace . '/var', 0700);
+      $this->watchPaths = new ApplicationPaths($this->workspace, stateDirectory: $this->workspace . '/var');
+      $_ENV['ENV'] = 'DEV';
+      putenv(WebComponentReload::LAUNCH_ENV . '=1');
+    }
+    $filename = WebComponentReload::stateFilename($this->watchPaths, $group);
+    if (!is_dir(dirname($filename))) {
+      mkdir(dirname($filename), 0700, true);
+    }
+    file_put_contents($filename, json_encode(array_replace([
       'active' => true, 'bundleUrl' => '/js/assegai-components.min.js', 'version' => 'build-1',
       'expiresAt' => gmdate(DATE_ATOM, time() + 300),
     ], $overrides), JSON_UNESCAPED_SLASHES));

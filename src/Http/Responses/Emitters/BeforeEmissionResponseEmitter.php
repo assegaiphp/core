@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Assegai\Core\Http\Responses\Emitters;
 
 use Assegai\Core\Http\Responses\FileByteRange;
+use Assegai\Core\Http\Responses\FileResponseStream;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\RangedFileResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use Assegai\Core\Http\Responses\Interfaces\StreamFileResponseEmitterInterface;
 use Closure;
 use LogicException;
 
@@ -24,7 +26,7 @@ class BeforeEmissionResponseEmitter implements ResponseEmitterInterface
   public static function wrap(ResponseEmitterInterface $emitter, Closure $beforeEmission): ResponseEmitterInterface
   {
     if ($emitter instanceof FileResponseEmitterInterface) {
-      return new class($emitter, $beforeEmission) extends BeforeEmissionResponseEmitter implements RangedFileResponseEmitterInterface {
+      return new class($emitter, $beforeEmission) extends BeforeEmissionResponseEmitter implements StreamFileResponseEmitterInterface {
         public function __construct(
           private readonly FileResponseEmitterInterface $fileEmitter,
           Closure $beforeEmission,
@@ -51,6 +53,20 @@ class BeforeEmissionResponseEmitter implements ResponseEmitterInterface
           }
           ($this->beforeEmission)();
           $this->fileEmitter->emitFileRange($filename, $range, $response);
+        }
+
+        public function supportsFileStreams(): bool
+        {
+          return $this->fileEmitter instanceof StreamFileResponseEmitterInterface && $this->fileEmitter->supportsFileStreams();
+        }
+
+        public function emitFileStream(FileResponseStream $file, FileByteRange $range, ?ResponseInterface $response = null): void
+        {
+          if (!$this->fileEmitter instanceof StreamFileResponseEmitterInterface) {
+            throw new LogicException('The wrapped file emitter does not accept opened files.');
+          }
+          ($this->beforeEmission)();
+          $this->fileEmitter->emitFileStream($file, $range, $response);
         }
       };
     }

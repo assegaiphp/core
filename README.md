@@ -151,9 +151,14 @@ public file returns `206 Partial Content`. Closed, open-ended, and suffix ranges
 are supported; an unsatisfiable range returns `416`. Malformed, multi-range,
 or unsupported-unit requests receive the ordinary full response. A request
 with `If-Range` receives the full file because this path does not issue
-representation validators. `HEAD` returns the ordinary `GET` headers without
-a body and ignores `Range`. For production, you can also configure your web
+representation validators. `HEAD` ignores `Range` and returns metadata for the
+full file without a response body. For production, you can also configure your web
 server or CDN to serve public files directly.
+
+The built-in PHP and OpenSwoole emitters use one opened file for its metadata
+and body, so replacing an asset during deployment does not mix two versions
+in one response. Nonempty OpenSwoole file bodies use streamed HTTP framing
+instead of setting `Content-Length`.
 
 ## Beyond JSON APIs
 
