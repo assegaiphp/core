@@ -15,6 +15,10 @@ on:
         description: Release inventory path relative to the Core checkout.
         required: true
         type: string
+      purpose:
+        description: Use current-train for coordinated releases or module-release for independent patches.
+        default: current-train
+        type: string
 
 permissions:
   contents: read
@@ -79,4 +83,5 @@ jobs:
           modules: .release-policy/core/meta/framework-modules.json
           manifest: composer.json
           semver-autoload: .release-policy/console/tools/policy/vendor/autoload.php
+          purpose: ${{ inputs.purpose }}
           ref: ${{ github.ref }}
