@@ -15,7 +15,7 @@ jobs:
     uses: ./.github/workflows/package-policy.yml
     with:
       console-ref: 87f3466c5801e0823c13fdd3b81ce376573d63f3
-      core-ref: 7307654a62d923ada0b24610ab63c24569bae157
+      core-ref: f88e0e8d1502fc1b8fdb7c4f9a6b28eea7dad802
       inventory: meta/releases/0.11.json
       purpose: current-train
 
