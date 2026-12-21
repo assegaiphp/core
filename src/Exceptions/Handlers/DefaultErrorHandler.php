@@ -51,15 +51,15 @@ class DefaultErrorHandler implements ErrorHandlerInterface
 
   private function emitError(string $message, string $file, int $line): void
   {
-    $status = HttpStatus::fromInt(500);
+    $status = HttpStatus::createFromCode(500);
 
     if ($this->shouldRenderHtmlErrorPage()) {
-      $bodyMessage = match (Config::environment()) {
+      $bodyMessage = match (Config::getEnvironment()) {
         EnvironmentType::PRODUCTION => 'The framework hit an internal error while processing this request.',
         default => $message !== '' ? $message : 'A PHP runtime error occurred.',
       };
 
-      $details = Config::environment() === EnvironmentType::PRODUCTION
+      $details = Config::getEnvironment() === EnvironmentType::PRODUCTION
         ? null
         : basename($file) . ':' . $line;
 
@@ -77,7 +77,7 @@ class DefaultErrorHandler implements ErrorHandlerInterface
       return;
     }
 
-    $response = match (Config::environment()) {
+    $response = match (Config::getEnvironment()) {
       EnvironmentType::PRODUCTION => [
         'statusCode' => $status->code,
         'message' => $status->name,

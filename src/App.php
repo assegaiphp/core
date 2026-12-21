@@ -241,7 +241,7 @@ class App implements AppInterface
             $paths = new ApplicationPaths(realpath($workingDirectory) ?: $workingDirectory, readOnly: false);
         }
         $this->paths = $paths;
-        $previousPaths = Paths::application();
+        $previousPaths = Paths::resolveApplicationPaths();
         RuntimeContext::set(ApplicationPaths::class, $this->paths);
         $this->runtime = $runtime ?? new PhpHttpRuntime();
         $this->exceptionFiltersConsumer = new ExceptionFiltersConsumer($this->injector);
@@ -552,11 +552,11 @@ class App implements AppInterface
         RuntimeContext::set(WebComponentConfiguration::class, new WebComponentConfiguration(
             $this->workingDirectory,
             array_key_exists('webComponents', $configuration) ? $configuration['webComponents'] : [],
-            $this->activeDevelopmentReload()?->options->initial,
+            $this->resolveActiveDevelopmentReload()?->options->initial,
             runtimeRoot: $this->paths->runtimeRoot,
             paths: $this->paths,
         ));
-        if ($development = $this->activeDevelopmentReload()) {
+        if ($development = $this->resolveActiveDevelopmentReload()) {
             RuntimeContext::set(ReloadState::class, $development);
         }
         RuntimeContext::set(AppConfig::class, $appConfig);
@@ -658,7 +658,7 @@ class App implements AppInterface
     {
         $this->corsOptions = is_callable($options)
             ? Closure::fromCallable($options)
-            : CorsOptions::from($options);
+            : CorsOptions::createFromOptions($options);
         $this->activeCorsOptions = null;
         $this->activeResponseEmitter = null;
 
@@ -674,7 +674,7 @@ class App implements AppInterface
         return $this;
     }
 
-    private function activeDevelopmentReload(): ?ReloadState
+    private function resolveActiveDevelopmentReload(): ?ReloadState
     {
         if ($this->developmentReload === null) {
             return null;
@@ -701,7 +701,7 @@ class App implements AppInterface
         }
 
         if ($options instanceof CorsOptions || is_array($options)) {
-            return CorsOptions::from($options);
+            return CorsOptions::createFromOptions($options);
         }
 
         throw new InvalidArgumentException(
@@ -880,7 +880,7 @@ class App implements AppInterface
                 return;
             }
 
-            $development = $this->activeDevelopmentReload();
+            $development = $this->resolveActiveDevelopmentReload();
             if ($development !== null && !$development->options->initial->acceptsAssetRequest($this->request->getUri())) {
                 $this->respondWithDevelopmentPayload('', 404);
                 return;
@@ -981,7 +981,7 @@ class App implements AppInterface
         $this->response->setBody('');
         $this->response->setHeader('Content-Type', Paths::getMimeType($resourcePath, $file->readPrefix()));
         $this->response->setHeader('X-Content-Type-Options', 'nosniff');
-        if ($this->activeDevelopmentReload() !== null) {
+        if ($this->resolveActiveDevelopmentReload() !== null) {
             $this->response->setHeader('Cache-Control', 'no-store');
         }
         $contentLength = $file->size;
@@ -1000,8 +1000,8 @@ class App implements AppInterface
         if ($emitter instanceof RangedFileResponseEmitterInterface && $emitter->supportsFileRanges()) {
             $this->response->setHeader('Accept-Ranges', 'bytes');
             // Without representation validators, an If-Range request must receive the full file.
-            if ($method === RequestMethod::GET && $this->request->header('If-Range') === '') {
-                $range = FileByteRange::resolve($this->request->header('Range'), $contentLength);
+            if ($method === RequestMethod::GET && $this->request->getHeader('If-Range') === '') {
+                $range = FileByteRange::resolve($this->request->getHeader('Range'), $contentLength);
                 if ($range === FileRangeOutcome::Unsatisfiable) {
                     $this->response->setStatus(416);
                     $this->response->setHeader('Content-Range', "bytes */$contentLength");
@@ -1011,7 +1011,7 @@ class App implements AppInterface
                 }
                 if ($range instanceof FileByteRange) {
                     $this->response->setStatus(206);
-                    $this->response->setHeader('Content-Range', "bytes {$range->offset}-{$range->lastByte()}/$contentLength");
+                    $this->response->setHeader('Content-Range', "bytes {$range->offset}-{$range->getLastByte()}/$contentLength");
                     $this->response->setHeader('Content-Length', (string)$range->length);
                     if ($stream !== null) {
                         $stream->emitFileStream($file, $range, $this->response);
@@ -1053,7 +1053,7 @@ class App implements AppInterface
             return false;
         }
 
-        $requestPath = Request::pathFromUri($requestUri);
+        $requestPath = Request::decodePathFromUri($requestUri);
 
         if (!is_string($requestPath) || $requestPath === '' || $requestPath === '/') {
             return false;
@@ -1096,8 +1096,8 @@ class App implements AppInterface
 
     private function handleWebComponentReloadRequest(): bool
     {
-        $group = WebComponentReload::groupForEndpoint($this->request->getPath());
-        if ($group === false || $this->activeDevelopmentReload() !== null) {
+        $group = WebComponentReload::resolveGroupForEndpoint($this->request->getPath());
+        if ($group === false || $this->resolveActiveDevelopmentReload() !== null) {
             return false;
         }
         $emitter = $this->runtimeResponseEmitter ?? $this->responseEmitter;
@@ -1118,7 +1118,7 @@ class App implements AppInterface
 
     private function handleDevelopmentReloadRequest(): bool
     {
-        $development = $this->activeDevelopmentReload();
+        $development = $this->resolveActiveDevelopmentReload();
         if ($development === null || $this->request->getPath() !== $development->options->endpoint) {
             return false;
         }
@@ -1283,7 +1283,7 @@ class App implements AppInterface
         $this->closeSessionForCurrentRequest();
 
         if ($handled) {
-            $this->response = Response::current();
+            $this->response = Response::resolveCurrent();
             $this->responder->respond($this->response);
             return;
         }
@@ -1330,7 +1330,7 @@ class App implements AppInterface
      */
     public function boot(): void
     {
-        $previousPaths = Paths::application();
+        $previousPaths = Paths::resolveApplicationPaths();
         RuntimeContext::set(ApplicationPaths::class, $this->paths);
         try {
             $this->prepareApplicationGraph();
@@ -1349,7 +1349,7 @@ class App implements AppInterface
      */
     public function shutdown(): void
     {
-        $previousPaths = Paths::application();
+        $previousPaths = Paths::resolveApplicationPaths();
         RuntimeContext::set(ApplicationPaths::class, $this->paths);
         try {
             $this->invokeApplicationShutdownHooks();
@@ -1937,7 +1937,7 @@ class App implements AppInterface
             $document = $this->describeApi();
 
             if ($requestPath === 'openapi.json') {
-                $response->jsonRaw($document);
+                $response->setRawJsonBody($document);
                 return;
             }
 

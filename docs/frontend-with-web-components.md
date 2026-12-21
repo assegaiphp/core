@@ -321,7 +321,7 @@ After the application factory returns, request code can read the same applicatio
 use Assegai\Core\Config\AppConfig;
 use Assegai\Core\WebComponents\WebComponentSupport;
 
-$config = AppConfig::current();
+$config = AppConfig::resolveCurrent();
 $scripts = $config->get('app.bodyScriptUrls');
 $runtime = WebComponentSupport::getConfiguration();
 
@@ -329,9 +329,9 @@ $automaticEmission = $runtime->isBundleEnabled();
 $polling = $runtime->isHotReloadEnabled();
 ```
 
-`AppConfig::current()` does not execute configuration fragments again or consult legacy `Config` globals. It returns a detached configuration view and throws `LogicException` outside an active App scope. Treat object-valued configuration as immutable; cloning the view does not deep-clone those objects. The Web Component configuration exposes the effective flags, resolved bundle URL, watcher state, and a readonly `workingDirectory`.
+`AppConfig::resolveCurrent()` does not execute configuration fragments again or consult legacy `Config` globals. It returns a detached configuration view and throws `LogicException` outside an active App scope. Treat object-valued configuration as immutable; cloning the view does not deep-clone those objects. The Web Component configuration exposes the effective flags, resolved bundle URL, watcher state, and a readonly `workingDirectory`.
 
-Configuration fragments still merge in the established order: `default.php`, `auth.php`, `production.php` in production, `local.php`, then `secure.php`. They retain recursive merge semantics. An application that owns a private release selection should read it once during configuration, preserve it as an immutable value, derive its script definitions from that value, and validate the final merged settings against it. Use `AppConfig::current()` in request readers so a second legacy configuration load cannot select different bytes.
+Configuration fragments still merge in the established order: `default.php`, `auth.php`, `production.php` in production, `local.php`, then `secure.php`. They retain recursive merge semantics. An application that owns a private release selection should read it once during configuration, preserve it as an immutable value, derive its script definitions from that value, and validate the final merged settings against it. Use `AppConfig::resolveCurrent()` in request readers so a second legacy configuration load cannot select different bytes.
 
 For integrity-pinned assets, supply the verified `src`, `type`, `integrity`, and `crossorigin` through `app.bodyScriptUrls`. The existing document renderer emits these attributes. Keep automatic emission and polling disabled even when production selection is missing or invalid; the application must refuse execution instead of falling back to an unsigned bundle. Core does not verify release receipts or asset hashes.
 

@@ -90,7 +90,7 @@ class DefaultTemplateEngine extends TemplateEngine
     {
         parent::__construct();
         $this->templatesDirectory = Paths::getSourceDirectory(
-            Paths::application()?->applicationRoot ?? (getcwd() ?: throw new RuntimeException('No current working directory')),
+            Paths::resolveApplicationPaths()?->applicationRoot ?? (getcwd() ?: throw new RuntimeException('No current working directory')),
         );
         $this->loader = new FilesystemLoader($this->templatesDirectory);
         $this->twig = new Environment($this->loader);
@@ -246,7 +246,7 @@ class DefaultTemplateEngine extends TemplateEngine
         }
 
         $rawDocumentProps = $this->meta['props'] ?? [];
-        $documentProps = DocumentProperties::fromArray(is_array($rawDocumentProps) ? $rawDocumentProps : []);
+        $documentProps = DocumentProperties::createFromArray(is_array($rawDocumentProps) ? $rawDocumentProps : []);
         $lang = $this->getMetaString('lang') ?? ($documentProps->lang ?: Request::resolveCurrent()->getLang());
         $lang = htmlspecialchars($lang, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $headAssets = $documentProps->generateHeadAssetTags();

@@ -30,7 +30,7 @@ class ProjectConfig extends AbstractConfig
     ?ApplicationPaths $paths = null,
   )
   {
-    $this->applicationPaths = $paths ?? Paths::application();
+    $this->applicationPaths = $paths ?? Paths::resolveApplicationPaths();
     if ($this->applicationPaths !== null) {
       $this->applicationPaths->loadEnvironment(required: false);
     } elseif (file_exists(Path::join($this->getWorkingDirectory(), '.env'))) {

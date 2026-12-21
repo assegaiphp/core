@@ -206,11 +206,6 @@ parameters:
 			path: src/Components/ComponentFactory.php
 
 		-
-			message: "#^Method Assegai\\\\Core\\\\Config\\:\\:database\\(\\) return type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Config.php
-
-		-
 			message: "#^PHPDoc tag @return with type mixed is not subtype of native type object\\|null\\.$#"
 			count: 1
 			path: src/Config.php
@@ -272,11 +267,6 @@ parameters:
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Consumers\\\\MiddlewareConsumer\\:\\:flattenTargets\\(\\) has parameter \\$targets with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Consumers/MiddlewareConsumer.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Consumers\\\\MiddlewareConsumer\\:\\:forRoutes\\(\\) has parameter \\$routes with no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Consumers/MiddlewareConsumer.php
 
@@ -398,16 +388,6 @@ parameters:
 			path: src/Files/TempFile.php
 
 		-
-			message: "#^Method Assegai\\\\Core\\\\Files\\\\TempFile\\:\\:fromArray\\(\\) has parameter \\$array with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Files/TempFile.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Files\\\\TempFile\\:\\:fromArray\\(\\) should return static\\(Assegai\\\\Core\\\\Files\\\\TempFile\\) but returns Assegai\\\\Core\\\\Files\\\\TempFile\\.$#"
-			count: 1
-			path: src/Files/TempFile.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\Files\\\\TempFile\\:\\:toArray\\(\\) return type has no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Files/TempFile.php
@@ -479,16 +459,6 @@ parameters:
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\Request\\:\\:__serialize\\(\\) return type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Requests/Request.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\Request\\:\\:accessToken\\(\\) should return stdClass\\|string\\|false\\|null but returns object\\.$#"
-			count: 1
-			path: src/Http/Requests/Request.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\Request\\:\\:allHeaders\\(\\) return type has no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Http/Requests/Request.php
 
@@ -679,16 +649,6 @@ parameters:
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Http\\\\Responses\\\\Response\\:\\:getBody\\(\\) return type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Responses/Response.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Responses\\\\Response\\:\\:json\\(\\) has parameter \\$body with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Responses/Response.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Responses\\\\Response\\:\\:jsonRaw\\(\\) has parameter \\$body with no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Http/Responses/Response.php
 
@@ -1371,16 +1331,6 @@ parameters:
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Rendering\\\\ViewMeta\\:\\:__construct\\(\\) has parameter \\$props with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Rendering/ViewMeta.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Rendering\\\\ViewMeta\\:\\:fromArray\\(\\) has parameter \\$meta with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Rendering/ViewMeta.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Rendering\\\\ViewMeta\\:\\:fromArray\\(\\) should return static\\(Assegai\\\\Core\\\\Rendering\\\\ViewMeta\\) but returns Assegai\\\\Core\\\\Rendering\\\\ViewMeta\\.$#"
 			count: 1
 			path: src/Rendering/ViewMeta.php
 

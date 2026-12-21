@@ -100,7 +100,7 @@ trait LogsHandledExceptions
    */
   protected function resolveApplicationRootPaths(): array
   {
-    if ($paths = Paths::application()) {
+    if ($paths = Paths::resolveApplicationPaths()) {
       return [$this->normalizePath($paths->applicationRoot)];
     }
     $paths = [];

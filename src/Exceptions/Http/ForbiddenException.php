@@ -10,6 +10,6 @@ class ForbiddenException extends HttpException
   public function __construct(array|string|stdClass $message = 'Forbidden resource')
   {
     parent::__construct($message);
-    $this->setStatus(HttpStatus::Forbidden());
+    $this->setStatus(HttpStatus::createForbidden());
   }
 }

@@ -289,7 +289,7 @@ TWIG
 
   public function testDocumentPropertiesMergeGlobalDocumentConfigForComponentRendering(UnitTester $I): void
   {
-    $props = DocumentProperties::fromArray([
+    $props = DocumentProperties::createFromArray([
       'title' => 'Homepage',
       'headScriptUrls' => ['/js/home.js'],
     ]);
@@ -320,7 +320,7 @@ TWIG
       'htmxLink' => '',
     ];
 
-    $props = DocumentProperties::fromArray([]);
+    $props = DocumentProperties::createFromArray([]);
     $headTags = $props->generateHeadAssetTags();
 
     $I->assertStringContainsString("<link rel='stylesheet' href='/css/site.css' />", $headTags);
@@ -349,7 +349,7 @@ TWIG
       'htmxLink' => '',
     ];
 
-    $props = DocumentProperties::fromArray([]);
+    $props = DocumentProperties::createFromArray([]);
 
     $headScriptTags = $props->generateHeadAssetTags();
     $bodyScriptTags = $props->generateBodyScriptImportTags();
@@ -529,17 +529,17 @@ return [
 ];
 PHP);
     $app = $this->createApp();
-    $selection = AppConfig::current()->get('selection');
-    $I->assertSame($selection, AppConfig::current()->get('selection'));
-    $I->assertStringContainsString($selection->identity, DocumentProperties::fromArray([])->generateBodyScriptImportTags());
+    $selection = AppConfig::resolveCurrent()->get('selection');
+    $I->assertSame($selection, AppConfig::resolveCurrent()->get('selection'));
+    $I->assertStringContainsString($selection->identity, DocumentProperties::createFromArray([])->generateBodyScriptImportTags());
     // Accessors must not re-execute configuration PHP, even when it changes on disk.
     file_put_contents($this->workspace . '/config/default.php', '<?php throw new RuntimeException("Unexpected second load");');
-    $detached = AppConfig::current();
+    $detached = AppConfig::resolveCurrent();
     $detached->set('webComponents.enabled', true);
-    $I->assertFalse(AppConfig::current()->get('webComponents.enabled'));
+    $I->assertFalse(AppConfig::resolveCurrent()->get('webComponents.enabled'));
     $I->assertSame('', web_component_runtime_tags());
     (new ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
-    $I->assertSame($selection, AppConfig::current()->get('selection'));
+    $I->assertSame($selection, AppConfig::resolveCurrent()->get('selection'));
     $I->assertSame('', web_component_runtime_tags());
   }
 
@@ -578,10 +578,10 @@ PHP);
 
     $second = $this->createApp($secondRoot);
     $I->assertSame('https://cdn.example.test/second.js', web_component_bundle_url());
-    $I->assertSame('Second app', DocumentProperties::fromArray([])->title);
+    $I->assertSame('Second app', DocumentProperties::createFromArray([])->title);
     (new ReflectionMethod($first, 'refreshRequestScope'))->invoke($first);
     $I->assertSame(realpath($this->workspace), WebComponentSupport::getConfiguration()->workingDirectory);
-    $I->assertSame(realpath($this->workspace), AppConfig::current()->getWorkingDirectory());
+    $I->assertSame(realpath($this->workspace), AppConfig::resolveCurrent()->getWorkingDirectory());
     $I->assertSame('', web_component_runtime_tags());
     (new ReflectionMethod($second, 'refreshRequestScope'))->invoke($second);
     $I->assertSame('https://cdn.example.test/second.js', web_component_bundle_url());
@@ -637,7 +637,7 @@ PHP);
       $this->createApp();
       $I->assertSame('', WebComponentSupport::renderHotReloadTag($this->workspace));
     }
-    $filename = WebComponentReload::stateFilename($this->watchPaths);
+    $filename = WebComponentReload::resolveStateFilename($this->watchPaths);
     file_put_contents($filename, '{invalid');
     $this->createApp();
     $I->assertSame('', WebComponentSupport::renderHotReloadTag($this->workspace));
@@ -720,14 +720,14 @@ PHP);
   public function testPublicMarkerAndUnsafeStateLocationsCannotEnableDevelopmentPolling(UnitTester $I): void
   {
     $this->writeMarker();
-    $filename = WebComponentReload::stateFilename($this->watchPaths);
+    $filename = WebComponentReload::resolveStateFilename($this->watchPaths);
     rename($filename, $this->workspace . '/public/.assegai/wc-hot-reload.json');
     $this->createApp();
     $I->assertSame('', WebComponentSupport::renderHotReloadTag());
-    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename(
+    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::resolveStateFilename(
       new ApplicationPaths($this->workspace, stateDirectory: $this->workspace . '/public/.assegai'),
     ));
-    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename($this->watchPaths, 'Site'));
+    $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::resolveStateFilename($this->watchPaths, 'Site'));
     if (@symlink($this->workspace . '/public/.assegai/wc-hot-reload.json', $filename)) {
       $I->assertNull(WebComponentReload::read($this->watchPaths));
       unlink($filename);
@@ -743,7 +743,7 @@ PHP);
     putenv(WebComponentReload::LAUNCH_ENV . '=1');
     $_ENV['ENV'] = 'DEV';
 
-    $filename = WebComponentReload::stateFilename($paths);
+    $filename = WebComponentReload::resolveStateFilename($paths);
     $I->assertSame("$state/web-components/wc-hot-reload.json", $filename);
     mkdir(dirname($filename), 0700);
     file_put_contents($filename, json_encode([
@@ -758,7 +758,7 @@ PHP);
 
     foreach (['', 'watch-only', $this->workspace . '/public', $this->workspace . '/unavailable'] as $invalid) {
       putenv(WebComponentReload::STATE_ENV . '=' . $invalid);
-      $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::stateFilename($paths));
+      $I->expectThrowable(InvalidArgumentException::class, fn() => WebComponentReload::resolveStateFilename($paths));
     }
   }
 
@@ -776,7 +776,7 @@ PHP);
     (new ReflectionMethod($app, 'runDefaultHttpLifecycle'))->invoke($app);
     $I->assertNotEmpty($emitter->body);
     $I->assertNull(RuntimeContext::get(WebComponentConfiguration::class));
-    $I->expectThrowable(LogicException::class, fn() => AppConfig::current());
+    $I->expectThrowable(LogicException::class, fn() => AppConfig::resolveCurrent());
   }
 
   public function testBootstrapRejectsInvalidOverridesAndClearsItsPartialScope(UnitTester $I): void
@@ -785,7 +785,7 @@ PHP);
       $this->writeAppConfig(['webComponents' => $invalid]);
       $I->expectThrowable(InvalidArgumentException::class, fn() => $this->createApp());
       $I->assertNull(RuntimeContext::get(WebComponentConfiguration::class));
-      $I->expectThrowable(LogicException::class, fn() => AppConfig::current());
+      $I->expectThrowable(LogicException::class, fn() => AppConfig::resolveCurrent());
     }
   }
 
@@ -801,7 +801,7 @@ PHP);
     $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] = 'GET';
     (new ReflectionMethod($app, 'runDefaultHttpLifecycle'))->invoke($app);
     $I->assertNull(RuntimeContext::get(WebComponentConfiguration::class));
-    $I->expectThrowable(LogicException::class, fn() => AppConfig::current());
+    $I->expectThrowable(LogicException::class, fn() => AppConfig::resolveCurrent());
     $this->writeAppConfig([]);
     $app->configure(new AppConfig($this->workspace));
     (new ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
@@ -839,7 +839,7 @@ PHP);
       $_ENV['ENV'] = 'DEV';
       putenv(WebComponentReload::LAUNCH_ENV . '=1');
     }
-    $filename = WebComponentReload::stateFilename($this->watchPaths, $group);
+    $filename = WebComponentReload::resolveStateFilename($this->watchPaths, $group);
     if (!is_dir(dirname($filename))) {
       mkdir(dirname($filename), 0700, true);
     }

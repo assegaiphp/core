@@ -194,10 +194,10 @@ final class Router
      */
     public static function redirectTo(string $url, ?int $statusCode = null): void
     {
-        $response = Response::current();
+        $response = Response::resolveCurrent();
         $response->reset();
         $response->redirect($url, $statusCode ?? 302);
-        Responder::current()->respond($response);
+        Responder::resolveCurrent()->respond($response);
     }
 
     /**
@@ -1146,7 +1146,7 @@ final class Router
         $activatedHandler = $this->getActivatedHandler(handlers: $handlers, controller: $controller, request: $request);
         $this->activeController = $controller;
         $this->activeHandler = $activatedHandler;
-        $response = Response::current();
+        $response = Response::resolveCurrent();
         $response->reset();
 
         if (!$activatedHandler) {
@@ -1420,10 +1420,10 @@ final class Router
     {
         return match ($attribute->getName()) {
             All::class => $requestMethod === RequestMethod::POST
-                ? HttpStatus::Created()->code
-                : HttpStatus::OK()->code,
-            Post::class => HttpStatus::Created()->code,
-            default => HttpStatus::OK()->code,
+                ? HttpStatus::createCreated()->code
+                : HttpStatus::createOk()->code,
+            Post::class => HttpStatus::createCreated()->code,
+            default => HttpStatus::createOk()->code,
         };
     }
 
@@ -1894,7 +1894,7 @@ final class Router
                     return $request;
 
                 case Res::class:
-                    return Response::current();
+                    return Response::resolveCurrent();
 
                 default:
                     if (property_exists($paramAttributeInstance, 'value')) {
@@ -2094,7 +2094,7 @@ final class Router
 
         /** @var UseFilters $useFilters */
         $useFilters = $attributes[0]->newInstance();
-        $exceptionTypes = ExceptionFilterMetadata::exceptionTypes($reflector);
+        $exceptionTypes = ExceptionFilterMetadata::getExceptionTypes($reflector);
         $bindings = [];
 
         foreach ($this->normalizeExceptionFilters($useFilters->filters) as $filter) {

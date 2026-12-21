@@ -16,9 +16,15 @@ final readonly class FileByteRange
     }
   }
 
-  public function lastByte(): int
+  public function getLastByte(): int
   {
     return $this->offset + $this->length - 1;
+  }
+
+  /** @deprecated Use getLastByte() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function lastByte(): int
+  {
+    return $this->getLastByte();
   }
 
   /** @internal */

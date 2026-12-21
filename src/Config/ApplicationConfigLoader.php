@@ -29,7 +29,7 @@ final class ApplicationConfigLoader
     $readFragment = static fn (string $filename): mixed => require $filename;
 
     foreach ($filenames as $filename) {
-      $path = $paths?->configurationFile($filename) ?? Paths::join($configDirectory, $filename);
+      $path = $paths?->resolveConfigurationFile($filename) ?? Paths::join($configDirectory, $filename);
 
       if (!is_file($path)) {
         continue;

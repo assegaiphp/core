@@ -10,6 +10,6 @@ class MethodNotAllowedException extends HttpException
   public function __construct(array|string|stdClass $message = '')
   {
     parent::__construct($message);
-    $this->setStatus(HttpStatus::MethodNotAllowed());
+    $this->setStatus(HttpStatus::createMethodNotAllowed());
   }
 }

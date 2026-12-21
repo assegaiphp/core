@@ -403,12 +403,12 @@ final class Injector implements ITokenStoreOwner, IContainer
         Request::class,
         RequestInterface::class => Request::resolveCurrent(),
         Response::class,
-        ResponseInterface::class => Response::current(),
+        ResponseInterface::class => Response::resolveCurrent(),
         ResponseEmitterInterface::class => RuntimeContext::get(ResponseEmitterInterface::class)
           ?? $this->get(ResponseEmitterInterface::class)
           ?? new PhpResponseEmitter(),
         Responder::class,
-        ResponderInterface::class => Responder::current(),
+        ResponderInterface::class => Responder::resolveCurrent(),
         default => null,
       };
 
@@ -671,7 +671,7 @@ final class Injector implements ITokenStoreOwner, IContainer
           return $request;
 
         case Res::class:
-          return Response::current();
+          return Response::resolveCurrent();
 
         default:
           if (property_exists($paramAttributeInstance, 'value')) {

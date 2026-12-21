@@ -162,7 +162,7 @@ final class AuthService
     return (new SessionAuthStrategy())->isAuthenticated();
   }
 
-  public function currentUser(): ?object
+  public function getCurrentUser(): ?object
   {
     return (new SessionAuthStrategy())->getUser();
   }
@@ -233,7 +233,7 @@ final readonly class DashboardController
   {
     return [
       'page' => 'dashboard',
-      'user' => $this->auth->currentUser(),
+      'user' => $this->auth->getCurrentUser(),
     ];
   }
 }
@@ -388,7 +388,7 @@ final class ApplicationAuthenticationFilter implements ExceptionFilterInterface
     if (str_starts_with($request->getPath(), '/api/')) {
       $response->reset();
       $response->setStatus(401);
-      $response->jsonRaw(['error' => 'authentication_required']);
+      $response->setRawJsonBody(['error' => 'authentication_required']);
       return;
     }
 

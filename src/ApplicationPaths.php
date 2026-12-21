@@ -38,21 +38,21 @@ final readonly class ApplicationPaths
     ?string $sourceDirectory = null,
     ?string $runtimeRoot = null,
   ) {
-    $root = realpath(self::absolute($applicationRoot));
+    $root = realpath(self::resolveAbsolutePath($applicationRoot));
     if ($root === false || !is_dir($root)) {
       throw new InvalidArgumentException('The application root must be an existing directory.');
     }
     $this->applicationRoot = $root;
-    $this->runtimeRoot = self::directory($runtimeRoot, $root);
-    $this->configurationDirectory = self::directory($configurationDirectory, "$root/config");
-    $this->secretsDirectory = self::directory($secretsDirectory, $this->configurationDirectory);
-    $this->stateDirectory = self::directory($stateDirectory, $root);
-    $this->composerDirectory = self::directory($composerDirectory, $root);
+    $this->runtimeRoot = self::resolveDirectory($runtimeRoot, $root);
+    $this->configurationDirectory = self::resolveDirectory($configurationDirectory, "$root/config");
+    $this->secretsDirectory = self::resolveDirectory($secretsDirectory, $this->configurationDirectory);
+    $this->stateDirectory = self::resolveDirectory($stateDirectory, $root);
+    $this->composerDirectory = self::resolveDirectory($composerDirectory, $root);
     $this->hasExplicitStateDirectory = $stateDirectory !== null;
-    $this->environmentFile = $environmentFile === null ? null : self::absolute($environmentFile, $root);
+    $this->environmentFile = $environmentFile === null ? null : self::resolveAbsolutePath($environmentFile, $root);
     $this->sourceDirectory = $sourceDirectory === null
       ? ProjectConfig::resolveSourceDirectory($root)
-      : self::directory($sourceDirectory, "$root/src");
+      : self::resolveDirectory($sourceDirectory, "$root/src");
   }
 
   /** Load only the selected file. Null explicitly selects a process-environment-only application. */
@@ -65,7 +65,7 @@ final readonly class ApplicationPaths
     $required ? $dotenv->load() : $dotenv->safeLoad();
   }
 
-  public function configurationFile(string $name): string
+  public function resolveConfigurationFile(string $name): string
   {
     $directory = in_array($name, ['local.php', 'secure.php'], true)
       ? $this->secretsDirectory
@@ -73,12 +73,18 @@ final readonly class ApplicationPaths
     return $directory . DIRECTORY_SEPARATOR . $name;
   }
 
-  private static function directory(?string $selected, string $default): string
+  /** @deprecated Use resolveConfigurationFile() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function configurationFile(string $name): string
+  {
+    return $this->resolveConfigurationFile($name);
+  }
+
+  private static function resolveDirectory(?string $selected, string $default): string
   {
     if ($selected === null) {
       return $default;
     }
-    $path = self::absolute($selected);
+    $path = self::resolveAbsolutePath($selected);
     $resolved = realpath($path);
     if ($resolved === false || !is_dir($resolved)) {
       throw new InvalidArgumentException('Explicit application directories must already exist.');
@@ -86,7 +92,7 @@ final readonly class ApplicationPaths
     return $resolved;
   }
 
-  private static function absolute(string $path, ?string $base = null): string
+  private static function resolveAbsolutePath(string $path, ?string $base = null): string
   {
     if ($path === '' || preg_match('/[\x00-\x1f\x7f]/', $path) === 1 || str_contains($path, '://')) {
       throw new InvalidArgumentException('Application paths must be local filesystem paths.');

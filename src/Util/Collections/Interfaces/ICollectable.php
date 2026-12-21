@@ -10,5 +10,6 @@ interface ICollectable
 
   public function remove(mixed $item): int|false;
 
+  /** @deprecated Use Set::getSize() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function size(): int;
 }

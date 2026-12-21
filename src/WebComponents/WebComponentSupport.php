@@ -43,11 +43,11 @@ final class WebComponentSupport
     public static function renderBundleTag(?string $workingDirectory = null): string
     {
         $url = self::getBundleUrl($workingDirectory);
-        $stylesheet = $url === null ? null : self::development($workingDirectory)?->options->initial->stylesheetUrl($url);
-        return self::bundleTag($url, $stylesheet);
+        $stylesheet = $url === null ? null : self::resolveDevelopmentState($workingDirectory)?->options->initial->resolveStylesheetUrl($url);
+        return self::renderBundleTagsForUrl($url, $stylesheet);
     }
 
-    private static function bundleTag(?string $bundleUrl, ?string $stylesheet = null): string
+    private static function renderBundleTagsForUrl(?string $bundleUrl, ?string $stylesheet = null): string
     {
         if ($bundleUrl === null) {
             return '';
@@ -87,13 +87,13 @@ final class WebComponentSupport
     public static function renderHotReloadTag(?string $workingDirectory = null): string
     {
         $configuration = self::getConfiguration($workingDirectory);
-        if ($development = self::development($workingDirectory)) {
+        if ($development = self::resolveDevelopmentState($workingDirectory)) {
             return $configuration->isHotReloadEnabled() ? ReloadScript::render($development->options) : '';
         }
-        return self::hotReloadTag($configuration->getHotReloadState());
+        return self::renderPollingScript($configuration->getHotReloadState());
     }
 
-    private static function development(?string $workingDirectory): ?ReloadState
+    private static function resolveDevelopmentState(?string $workingDirectory): ?ReloadState
     {
         $state = RuntimeContext::get(ReloadState::class);
         if ($state instanceof ReloadState && ($workingDirectory === null
@@ -104,7 +104,7 @@ final class WebComponentSupport
     }
 
     /** @param array{bundleUrl: ?string, interval: int, markerUrl: string}|null $state */
-    private static function hotReloadTag(?array $state): string
+    private static function renderPollingScript(?array $state): string
     {
         if ($state === null) {
             return '';

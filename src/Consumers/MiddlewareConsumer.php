@@ -72,7 +72,17 @@ class MiddlewareConsumer implements ConsumerInterface
   }
 
   /**
+   * @param array<array-key, mixed>|string|object ...$routes
+   */
+  public function applyToRoutes(array|string|object ...$routes): self
+  {
+    return $this->forRoutes(...$routes);
+  }
+
+  /**
    * @inheritDoc
+   * * @deprecated Use applyToRoutes() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param array<array-key, mixed>|string|object ...$routes
    */
   public function forRoutes(array|string|object ...$routes): self
   {

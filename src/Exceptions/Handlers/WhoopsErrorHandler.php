@@ -135,13 +135,13 @@ class WhoopsErrorHandler implements ErrorHandlerInterface
 
     protected function buildFallbackBody(Throwable $error): string
     {
-        $status = HttpStatus::fromInt($error instanceof HttpException ? $error->getStatus()->code : 500);
+        $status = HttpStatus::createFromCode($error instanceof HttpException ? $error->getStatus()->code : 500);
 
         return match ($this->getResponseMode()) {
-            'plain' => Config::environment() === EnvironmentType::PRODUCTION
+            'plain' => Config::getEnvironment() === EnvironmentType::PRODUCTION
                 ? $status->name
                 : ($error->getMessage() !== '' ? $error->getMessage() : $status->name),
-            'json' => (json_encode(match (Config::environment()) {
+            'json' => (json_encode(match (Config::getEnvironment()) {
                 EnvironmentType::PRODUCTION => [
                     'statusCode' => $status->code,
                     'message' => $status->name,
@@ -156,11 +156,11 @@ class WhoopsErrorHandler implements ErrorHandlerInterface
                 statusCode: $status->code,
                 statusName: $status->name,
                 heading: 'Internal server error',
-                message: match (Config::environment()) {
+                message: match (Config::getEnvironment()) {
                     EnvironmentType::PRODUCTION => 'The framework hit an internal error while processing this request.',
                     default => $error->getMessage() !== '' ? $error->getMessage() : 'A PHP runtime error occurred.',
                 },
-                details: Config::environment() === EnvironmentType::PRODUCTION
+                details: Config::getEnvironment() === EnvironmentType::PRODUCTION
                     ? null
                     : basename($error->getFile()) . ':' . $error->getLine(),
             ),

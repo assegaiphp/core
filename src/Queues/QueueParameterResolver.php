@@ -23,6 +23,6 @@ final readonly class QueueParameterResolver implements ParameterResolverInterfac
     /** @var InjectQueue $attribute */
     $attribute = $parameter->getAttributes(InjectQueue::class)[0]->newInstance();
 
-    return $this->factory->connection($attribute->path);
+    return $this->factory->getConnection($attribute->path);
   }
 }

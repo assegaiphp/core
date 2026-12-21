@@ -10,6 +10,6 @@ class NotImplementedException extends HttpException
   public function __construct(array|string|stdClass $message = '')
   {
     parent::__construct($message);
-    $this->setStatus(HttpStatus::NotImplemented());
+    $this->setStatus(HttpStatus::createNotImplemented());
   }
 }

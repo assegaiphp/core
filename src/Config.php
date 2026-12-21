@@ -31,7 +31,7 @@ class Config
    */
   public static function hydrate(?string $configDirectory = null): void
   {
-    $paths = $configDirectory === null ? Paths::application() : null;
+    $paths = $configDirectory === null ? Paths::resolveApplicationPaths() : null;
     $workingDirectory = $configDirectory ?? Paths::getWorkingDirectory();
     $envPath = Paths::join(trim($workingDirectory), '.env');
 
@@ -45,7 +45,7 @@ class Config
 
     $config = ApplicationConfigLoader::load(
       $workingDirectory,
-      Config::environment() === EnvironmentType::PRODUCTION,
+      Config::getEnvironment() === EnvironmentType::PRODUCTION,
       $paths,
     );
     $_ENV = $_ENV + $config;
@@ -75,12 +75,13 @@ class Config
 
   /**
    * Get database configs.
-   * @param string $type The type of the database. DEFAULT: 'mysql'
-   * @param string $name The name of the database
-   * @param bool $associative When TRUE, returned objects will be converted into associative arrays.
-   * @return array|object|null
+   * * @param string $type The type of the database. DEFAULT: 'mysql'
+   * * @param string $name The name of the database
+   * * @param bool $associative When TRUE, returned objects will be converted into associative arrays.
+   * * @return array|object|null
+   * @return array<array-key, mixed>|object|null
    */
-  public static function database(
+  public static function getDatabaseConfig(
     string $type,
     string $name,
     bool $associative = true,
@@ -89,6 +90,20 @@ class Config
   {
     $config = self::get(name: 'databases', configPath: $configPath)[$type][$name] ?? [];
     return $associative ? $config : (object)$config;
+  }
+
+  /**
+   * @deprecated Use getDatabaseConfig() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @return array<array-key, mixed>|object|null
+   */
+  public static function database(
+    string $type,
+    string $name,
+    bool $associative = true,
+    ?string $configPath = null
+  ): array|object|null
+  {
+    return self::getDatabaseConfig($type, $name, $associative, $configPath);
   }
 
   /**
@@ -123,10 +138,10 @@ class Config
    *
    * @return EnvironmentType|false Returns the environment type if it can be determined,
    */
-  public static function environment(): EnvironmentType|false
+  public static function getEnvironment(): EnvironmentType|false
   {
     $env = self::normalizeEnvironmentValue(
-      self::environmentValue('ENV') ?? self::environmentValue('APP_ENV')
+      self::getEnvironmentValue('ENV') ?? self::getEnvironmentValue('APP_ENV')
     );
 
     return match ($env) {
@@ -140,8 +155,14 @@ class Config
     };
   }
 
+  /** @deprecated Use getEnvironment() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function environment(): EnvironmentType|false
+  {
+    return self::getEnvironment();
+  }
+
   /**
-   * @deprecated Use `Config::environment()` instead.
+   * @deprecated Use `Config::getEnvironment()` instead.
    * @param string $name
    * @param string $value
    * @return void
@@ -192,7 +213,7 @@ class Config
    */
   public static function updateWorkspaceConfig(string $name, mixed $value, ?string $workspaceDirectory = null): void
   {
-    if (!$workspaceDirectory && Paths::application()?->readOnly) {
+    if (!$workspaceDirectory && Paths::resolveApplicationPaths()?->readOnly) {
       throw new LogicException('Runtime workspace configuration is read-only; select the authored workspace explicitly.');
     }
     if (!$workspaceDirectory)
@@ -237,7 +258,7 @@ class Config
   public static function isDebug(): bool
   {
     return filter_var(
-      self::environmentValue('DEBUG_MODE') ?? self::environmentValue('APP_DEBUG') ?? false,
+      self::getEnvironmentValue('DEBUG_MODE') ?? self::getEnvironmentValue('APP_DEBUG') ?? false,
       FILTER_VALIDATE_BOOL
     );
   }
@@ -245,7 +266,7 @@ class Config
   /**
    * Reads an environment value from PHP's supported environment sources.
    */
-  public static function environmentValue(string $name): mixed
+  public static function getEnvironmentValue(string $name): mixed
   {
     if (array_key_exists($name, $_ENV)) {
       return $_ENV[$name];
@@ -258,6 +279,12 @@ class Config
     $value = getenv($name);
 
     return $value === false ? null : $value;
+  }
+
+  /** @deprecated Use getEnvironmentValue() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function environmentValue(string $name): mixed
+  {
+    return self::getEnvironmentValue($name);
   }
 
   private static function normalizeEnvironmentValue(mixed $value): ?string

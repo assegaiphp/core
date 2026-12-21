@@ -918,7 +918,7 @@ class RequestAwareService
   {
   }
 
-  public function currentPath(): string
+  public function getCurrentPath(): string
   {
     return trim($this->request->getPath(), '/');
   }
@@ -946,7 +946,7 @@ class RequestAwareProviderController
   #[Get(':slug<slug>')]
   public function requestAware(): string
   {
-    return $this->service->currentPath();
+    return $this->service->getCurrentPath();
   }
 }
 
@@ -960,7 +960,7 @@ class ExportedRequestAwareProviderController
   #[Get(':slug<slug>')]
   public function requestAware(): string
   {
-    return $this->service->currentPath();
+    return $this->service->getCurrentPath();
   }
 }
 
@@ -1077,7 +1077,7 @@ class PrivateRequestAwareProviderController
   #[Get(':slug<slug>')]
   public function requestAware(): string
   {
-    return $this->service->currentPath();
+    return $this->service->getCurrentPath();
   }
 }
 

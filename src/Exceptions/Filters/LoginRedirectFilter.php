@@ -11,6 +11,7 @@ use Assegai\Core\Exceptions\Http\UnauthorizedException;
 use Assegai\Core\Exceptions\Interfaces\ExceptionFilterInterface;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
+use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Session;
 use Throwable;
 
@@ -29,7 +30,7 @@ final readonly class LoginRedirectFilter implements ExceptionFilterInterface
   )
   {
     $authenticationConfig = $appConfig?->get('authentication');
-    $this->options = $options ?? LoginRedirectFilterOptions::fromConfig(
+    $this->options = $options ?? LoginRedirectFilterOptions::createFromConfig(
       is_array($authenticationConfig) ? $authenticationConfig : null,
     );
   }
@@ -59,11 +60,16 @@ final readonly class LoginRedirectFilter implements ExceptionFilterInterface
   {
     $response->reset();
     $response->setStatus(401);
-    $response->jsonRaw([
+    $body = [
       'statusCode' => 401,
       'message' => 'Unauthorized',
       'error' => 'Unauthorized',
-    ]);
+    ];
+    if ($response instanceof Response) {
+      $response->setRawJsonBody($body);
+    } else {
+      $response->jsonRaw($body);
+    }
     $response->setHeader('Cache-Control', 'no-store');
   }
 
@@ -119,7 +125,7 @@ final readonly class LoginRedirectFilter implements ExceptionFilterInterface
   {
     $requestPath = $this->normalizePath($requestPath);
 
-    foreach ($this->options->effectiveExcludedPaths() as $excludedPath) {
+    foreach ($this->options->getEffectiveExcludedPaths() as $excludedPath) {
       if ($requestPath === $this->normalizePath($excludedPath)) {
         return true;
       }

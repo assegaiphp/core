@@ -73,7 +73,7 @@ class Response implements Stringable, ResponseInterface
         $this->body = new stdClass();
         $this->contentType = ContentType::HTML;
         $this->wrapJsonBody = true;
-        $this->status = HttpStatus::OK();
+        $this->status = HttpStatus::createOk();
         $this->statusPriority = 0;
         $this->headers = [];
         $this->redirectUrl = null;
@@ -85,7 +85,7 @@ class Response implements Stringable, ResponseInterface
      *
      * @return Response
      */
-    public static function current(): Response
+    public static function resolveCurrent(): Response
     {
         $response = RuntimeContext::get(self::class);
 
@@ -113,6 +113,12 @@ class Response implements Stringable, ResponseInterface
         }
 
         return self::getInstance();
+    }
+
+    /** @deprecated Use resolveCurrent() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public static function current(): Response
+    {
+        return self::resolveCurrent();
     }
 
     /**
@@ -207,7 +213,7 @@ class Response implements Stringable, ResponseInterface
         }
 
         $this->statusPriority = $priority;
-        $this->status = is_int($status) ? HttpStatus::fromInt($status) : $status;
+        $this->status = is_int($status) ? HttpStatus::createFromCode($status) : $status;
     }
 
     /**
@@ -219,10 +225,10 @@ class Response implements Stringable, ResponseInterface
     }
 
     /**
-     * @param array|stdClass|null $body
-     * @return $this
+     * * @return $this
+     * @param array<array-key, mixed>|stdClass|null $body
      */
-    public function json(array|stdClass|null $body = null): Response
+    public function setJsonBody(array|stdClass|null $body = null): Response
     {
         $this->setContentType(ContentType::JSON);
         $this->wrapJsonBody = true;
@@ -235,12 +241,22 @@ class Response implements Stringable, ResponseInterface
     }
 
     /**
-     * Configures a raw JSON response body without the framework API envelope.
-     *
-     * @param string|array|object $body
-     * @return $this
+     * @deprecated Use setJsonBody() instead. Scheduled for removal in Assegai Core 0.13.0.
+     * @param array<array-key, mixed>|stdClass|null $body
      */
-    public function jsonRaw(string|array|object $body): Response
+    public function json(array|stdClass|null $body = null): Response
+    {
+        return $this->setJsonBody($body);
+    }
+
+    /**
+     * Configures a raw JSON response body without the framework API envelope.
+     * *
+     * * @param string|array|object $body
+     * * @return $this
+     * @param string|array<array-key, mixed>|object $body
+     */
+    public function setRawJsonBody(string|array|object $body): Response
     {
         $this->setContentType(ContentType::JSON);
         $this->wrapJsonBody = false;
@@ -250,10 +266,19 @@ class Response implements Stringable, ResponseInterface
     }
 
     /**
+     * @deprecated Use setRawJsonBody() instead. Scheduled for removal in Assegai Core 0.13.0.
+     * @param string|array<array-key, mixed>|object $body
+     */
+    public function jsonRaw(string|array|object $body): Response
+    {
+        return $this->setRawJsonBody($body);
+    }
+
+    /**
      * @param string $body
      * @return $this
      */
-    public function html(string $body): Response
+    public function setHtmlBody(string $body): Response
     {
         $this->setContentType(ContentType::HTML);
         $this->body = htmlspecialchars($body, ENT_HTML5);
@@ -261,16 +286,28 @@ class Response implements Stringable, ResponseInterface
         return $this;
     }
 
+    /** @deprecated Use setHtmlBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public function html(string $body): Response
+    {
+        return $this->setHtmlBody($body);
+    }
+
     /**
      * @param string $body
      * @return $this
      */
-    public function plainText(string $body): Response
+    public function setPlainTextBody(string $body): Response
     {
         $this->setContentType(ContentType::PLAIN);
         $this->body = strip_tags($body);
 
         return $this;
+    }
+
+    /** @deprecated Use setPlainTextBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public function plainText(string $body): Response
+    {
+        return $this->setPlainTextBody($body);
     }
 
     /**

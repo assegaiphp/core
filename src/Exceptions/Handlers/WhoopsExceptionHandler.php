@@ -128,13 +128,13 @@ class WhoopsExceptionHandler implements ExceptionHandlerInterface
   protected function buildFallbackBody(Throwable $exception): string
   {
     $statusCode = $exception instanceof HttpException ? $exception->getStatus()->code : 500;
-    $status = HttpStatus::fromInt($statusCode);
+    $status = HttpStatus::createFromCode($statusCode);
 
     return match ($this->getResponseMode()) {
-      'plain' => Config::environment() === EnvironmentType::PRODUCTION
+      'plain' => Config::getEnvironment() === EnvironmentType::PRODUCTION
         ? $status->name
         : ($exception->getMessage() !== '' ? $exception->getMessage() : $status->name),
-      'json' => (json_encode(match (Config::environment()) {
+      'json' => (json_encode(match (Config::getEnvironment()) {
         EnvironmentType::PRODUCTION => [
           'statusCode' => $status->code,
           'message' => $status->name,
@@ -149,11 +149,11 @@ class WhoopsExceptionHandler implements ExceptionHandlerInterface
         statusCode: $status->code,
         statusName: $status->name,
         heading: $exception instanceof HttpException ? $status->name : 'Unhandled exception',
-        message: match (Config::environment()) {
+        message: match (Config::getEnvironment()) {
           EnvironmentType::PRODUCTION => 'Something went wrong while processing this request.',
           default => $exception->getMessage() !== '' ? $exception->getMessage() : 'An unexpected exception was raised.',
         },
-        details: Config::environment() === EnvironmentType::PRODUCTION
+        details: Config::getEnvironment() === EnvironmentType::PRODUCTION
           ? null
           : basename($exception->getFile()) . ':' . $exception->getLine(),
       ),

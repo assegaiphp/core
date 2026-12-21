@@ -25,7 +25,7 @@ final class WebComponentReload
   }
 
   /** Null identifies the aggregate endpoint. False means the route belongs to the application. */
-  public static function groupForEndpoint(string $path): string|false|null
+  public static function resolveGroupForEndpoint(string $path): string|false|null
   {
     if ($path === self::ENDPOINT) {
       return null;
@@ -35,11 +35,17 @@ final class WebComponentReload
       : false;
   }
 
+  /** @deprecated Use resolveGroupForEndpoint() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function groupForEndpoint(string $path): string|false|null
+  {
+    return self::resolveGroupForEndpoint($path);
+  }
+
   /**
    * Returns the private destination for the writer. The writer owns directory
    * creation and atomic replacement of the marker.
    */
-  public static function stateFilename(ApplicationPaths $paths, ?string $group = null): string
+  public static function resolveStateFilename(ApplicationPaths $paths, ?string $group = null): string
   {
     if ($group !== null && preg_match('~\A' . self::GROUP_PATTERN . '\z~', $group) !== 1) {
       throw new InvalidArgumentException('Invalid Web Component group name.');
@@ -79,11 +85,17 @@ final class WebComponentReload
     return $filename;
   }
 
+  /** @deprecated Use resolveStateFilename() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function stateFilename(ApplicationPaths $paths, ?string $group = null): string
+  {
+    return self::resolveStateFilename($paths, $group);
+  }
+
   /** @return array{active: true, version: string}|null */
   public static function read(ApplicationPaths $paths, ?string $group = null): ?array
   {
     try {
-      $filename = self::stateFilename($paths, $group);
+      $filename = self::resolveStateFilename($paths, $group);
     } catch (InvalidArgumentException) {
       return null;
     }

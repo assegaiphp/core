@@ -27,7 +27,7 @@ class ClosureResponder implements ResponderInterface
   public function respond(mixed $response, int|HttpStatusCode|null $code = null): void
   {
     if (is_callable($response)) {
-      ($this->responder ?? Responder::current())->respond($response(), $code);
+      ($this->responder ?? Responder::resolveCurrent())->respond($response(), $code);
     }
   }
 }

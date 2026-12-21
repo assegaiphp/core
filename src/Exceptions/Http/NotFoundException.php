@@ -11,6 +11,6 @@ class NotFoundException extends HttpException
   {
     $uri = str_starts_with($path, '/') ? $path : "/$path";
     parent::__construct('The requested resource could not be found: ' . $uri);
-    $this->setStatus(HttpStatus::NotFound());
+    $this->setStatus(HttpStatus::createNotFound());
   }
 }

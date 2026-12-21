@@ -241,7 +241,7 @@ class ReusableWorkerCest
       }
     };
 
-    $responder = Responder::current();
+    $responder = Responder::resolveCurrent();
     $responder->setEmitter($capturingEmitter);
     Injector::getInstance()->add(ResponseEmitterInterface::class, $capturingEmitter);
 

@@ -48,14 +48,14 @@ class HttpExceptionHandler implements ExceptionHandlerInterface
 
     $this->logHandledException($exception);
 
-    $isProduction = Config::environment() === EnvironmentType::PRODUCTION;
+    $isProduction = Config::getEnvironment() === EnvironmentType::PRODUCTION;
 
     $heading = match ($statusCode) {
       403 => 'Forbidden',
       404 => 'Page not found',
       405 => 'Method not allowed',
       500 => 'Internal server error',
-      default => HttpStatus::fromInt($statusCode)->name,
+      default => HttpStatus::createFromCode($statusCode)->name,
     };
 
     $message = match ($statusCode) {
@@ -68,7 +68,7 @@ class HttpExceptionHandler implements ExceptionHandlerInterface
       default => $message !== '' ? $message : 'An unexpected HTTP error occurred.',
     };
 
-    $statusName = HttpStatus::fromInt($statusCode)->name;
+    $statusName = HttpStatus::createFromCode($statusCode)->name;
     $details = $isProduction || $statusCode === 404
       ? null
       : basename($exception->getFile()) . ':' . $exception->getLine();

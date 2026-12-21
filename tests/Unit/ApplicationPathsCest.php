@@ -100,8 +100,8 @@ final class ApplicationPathsCest
     $paths = $this->paths();
     $I->assertSame("$this->fixture/app", $paths->applicationRoot);
     $I->assertSame($paths->applicationRoot, $paths->runtimeRoot);
-    $I->assertSame("$this->fixture/secrets/secure.php", $paths->configurationFile('secure.php'));
-    $I->assertSame("$this->fixture/configuration/auth.php", $paths->configurationFile('auth.php'));
+    $I->assertSame("$this->fixture/secrets/secure.php", $paths->resolveConfigurationFile('secure.php'));
+    $I->assertSame("$this->fixture/configuration/auth.php", $paths->resolveConfigurationFile('auth.php'));
     RuntimeContext::set(ApplicationPaths::class, $paths);
     $I->assertSame("$this->fixture/app/src/Views", Paths::getViewDirectory());
     $I->assertSame("$this->fixture/app/public", Paths::getPublicPath());
@@ -175,6 +175,7 @@ final class ApplicationPathsCest
     $_ENV['marker'] = 'environment';
     $I->assertSame('environment', Config::get('marker'));
     unset($_ENV['marker']);
+    $I->assertSame('secret', AppConfig::resolveCurrent()->get('marker'));
     $I->assertSame('secret', AppConfig::current()->get('marker'));
     $I->assertSame($globals, $GLOBALS['config'] ?? null);
 
@@ -215,7 +216,7 @@ final class ApplicationPathsCest
 namespace Assegai\Core;
 const DIRECTORY_SEPARATOR = '\\';
 require $argv[1];
-$absolute = new \ReflectionMethod(ApplicationPaths::class, 'absolute');
+$absolute = new \ReflectionMethod(ApplicationPaths::class, 'resolveAbsolutePath');
 $result = [];
 foreach (['//server/share/application', '\\\\server\\share\\application', 'C:/application', 'C:\\application', '\\application'] as $path) {
   $result['directories'][] = $absolute->invoke(null, $path);
@@ -273,7 +274,7 @@ PHP;
     $paths = new ApplicationPaths("$this->fixture/app", environmentFile: 'missing.env');
     $this->createdApp = true;
     $I->expectThrowable(\Dotenv\Exception\InvalidPathException::class, fn() => AssegaiFactory::create('unused', paths: $paths));
-    $I->assertSame($previous, Paths::application());
+    $I->assertSame($previous, Paths::resolveApplicationPaths());
   }
 
   public function legacyDefaultsRemainAvailableWithoutAnExplicitContract(UnitTester $I): void
@@ -332,7 +333,7 @@ final class ControllerToken {
     $_SESSION['external'] = 'persisted';
     $previousOverride = \Assegai\Core\Config::get('requestOnly');
     \Assegai\Core\Config::set('requestOnly', 'this request');
-    return Response::current()->jsonRaw([
+    return Response::resolveCurrent()->setRawJsonBody([
       'root' => Paths::getWorkingDirectory(),
       'injectedRoot' => $this->paths->applicationRoot,
       'html' => ViewEngine::getInstance()->load(new View('fragment', ['message' => 'source-free']))->render(),
@@ -431,7 +432,7 @@ PHP);
     $I->assertNull($body['previousOverride']);
     $I->assertSame('this request', $body['override']);
     $I->assertSame($hashes, $this->applicationHashes());
-    $I->assertNull(Paths::application());
+    $I->assertNull(Paths::resolveApplicationPaths());
   }
 
   private function applicationHashes(): array

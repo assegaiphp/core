@@ -132,7 +132,7 @@ class TypeManager
 
     if ($value === null) {
       if ($propertyReflectionType instanceof ReflectionIntersectionType || !$propertyReflectionType->allowsNull()) {
-        throw new HttpException("Cannot assign null to {$key}.", HttpStatus::BadRequest());
+        throw new HttpException("Cannot assign null to {$key}.", HttpStatus::createBadRequest());
       }
 
       return null;
@@ -173,7 +173,7 @@ class TypeManager
       }
     }
 
-    throw $lastException ?? new HttpException("Cannot assign value to {$key}.", HttpStatus::BadRequest());
+    throw $lastException ?? new HttpException("Cannot assign value to {$key}.", HttpStatus::createBadRequest());
   }
 
   protected static function getValidNamedPropertyValue(
@@ -193,7 +193,7 @@ class TypeManager
         return self::normalizeArrayValue($value);
       }
 
-      throw new HttpException("Cannot assign value to array property {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to array property {$key}.", HttpStatus::createBadRequest());
     }
 
     if ($typeName === 'object') {
@@ -201,7 +201,7 @@ class TypeManager
         return $value;
       }
 
-      throw new HttpException("Cannot assign value to object property {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to object property {$key}.", HttpStatus::createBadRequest());
     }
 
     if ($typeName === stdClass::class) {
@@ -213,7 +213,7 @@ class TypeManager
         return (object)self::normalizeArrayValue($value);
       }
 
-      throw new HttpException("Cannot assign value to object property {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to object property {$key}.", HttpStatus::createBadRequest());
     }
 
     if (in_array($typeName, ['string', 'int', 'float', 'bool'], true)) {
@@ -221,7 +221,7 @@ class TypeManager
         return $value;
       }
 
-      throw new HttpException("Cannot assign value to {$typeName} property {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to {$typeName} property {$key}.", HttpStatus::createBadRequest());
     }
 
     if ($typeName === DateTime::class) {
@@ -230,13 +230,13 @@ class TypeManager
       }
 
       if (!is_string($value)) {
-        throw new HttpException("Cannot assign value to DateTime property {$key}.", HttpStatus::BadRequest());
+        throw new HttpException("Cannot assign value to DateTime property {$key}.", HttpStatus::createBadRequest());
       }
 
       try {
         return new DateTime($value);
       } catch (Throwable $e) {
-        throw new HttpException($e->getMessage(), HttpStatus::BadRequest(), previous: $e);
+        throw new HttpException($e->getMessage(), HttpStatus::createBadRequest(), previous: $e);
       }
     }
 
@@ -248,7 +248,7 @@ class TypeManager
       $reflectionEnum = new ReflectionEnum($typeName);
 
       if (!$reflectionEnum->isBacked() || !is_subclass_of($typeName, BackedEnum::class)) {
-        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::BadRequest());
+        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::createBadRequest());
       }
 
       $backingType = $reflectionEnum->getBackingType()->getName();
@@ -260,14 +260,14 @@ class TypeManager
       };
 
       if ($backingType !== $valueType) {
-        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::BadRequest());
+        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::createBadRequest());
       }
 
       /** @var class-string<BackedEnum> $typeName */
       $enumValue = $typeName::tryFrom($value);
 
       if ($enumValue === null) {
-        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::BadRequest());
+        throw new HttpException("Cannot assign value to enum property {$key}.", HttpStatus::createBadRequest());
       }
 
       return $enumValue;
@@ -278,7 +278,7 @@ class TypeManager
         return $value;
       }
 
-      throw new HttpException("Cannot assign value to {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to {$key}.", HttpStatus::createBadRequest());
     }
 
     if (class_exists($typeName)) {
@@ -294,7 +294,7 @@ class TypeManager
         return self::castObjectToUserType((object)$value, $typeName);
       }
 
-      throw new HttpException("Cannot assign value to {$key}.", HttpStatus::BadRequest());
+      throw new HttpException("Cannot assign value to {$key}.", HttpStatus::createBadRequest());
     }
 
     return $value;

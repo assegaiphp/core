@@ -115,7 +115,7 @@ final class SourceRootCest
     $I->assertSame("$generated/public/asset.css", Paths::getPublicPath('/asset.css?v=current'));
     $I->assertSame("$generated/lang", Paths::getLangDirectory());
     $I->assertSame($root, Paths::getWorkingDirectory());
-    $I->assertSame('authored', AppConfig::current()->get('sourceOwner'));
+    $I->assertSame('authored', AppConfig::resolveCurrent()->get('sourceOwner'));
     $I->assertSame('Features', (new ProjectConfig(paths: $paths))->get('sourceRoot'));
     $I->assertStringContainsString('view generated', ViewEngine::getInstance()->load(new View('index'))->render());
     $engine = Injector::getInstance()->get(DefaultTemplateEngine::class);

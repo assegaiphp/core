@@ -45,8 +45,8 @@ class DefaultExceptionHandler implements ExceptionHandlerInterface
         $this->emitErrorResponse(
           FrameworkErrorPageRenderer::render(
             statusCode: $statusCode,
-            statusName: $this->statusName($statusCode),
-            heading: $this->statusName($statusCode),
+            statusName: $this->getStatusName($statusCode),
+            heading: $this->getStatusName($statusCode),
             message: (string) $exception,
           ),
           ContentType::HTML,
@@ -57,15 +57,15 @@ class DefaultExceptionHandler implements ExceptionHandlerInterface
 
       $this->emitErrorResponse((string)$exception, ContentType::PLAIN, $statusCode);
     } else {
-      $status = HttpStatus::fromInt(500);
+      $status = HttpStatus::createFromCode(500);
 
       if ($this->shouldRenderHtmlErrorPage()) {
-        $message = match (Config::environment()) {
+        $message = match (Config::getEnvironment()) {
           EnvironmentType::PRODUCTION => 'Something went wrong while processing this request.',
           default => $exception->getMessage() !== '' ? $exception->getMessage() : 'An unexpected exception was raised.',
         };
 
-        $details = Config::environment() === EnvironmentType::PRODUCTION
+        $details = Config::getEnvironment() === EnvironmentType::PRODUCTION
           ? null
           : basename($exception->getFile()) . ':' . $exception->getLine();
 
@@ -83,7 +83,7 @@ class DefaultExceptionHandler implements ExceptionHandlerInterface
         return;
       }
 
-      $response = match (Config::environment()) {
+      $response = match (Config::getEnvironment()) {
         EnvironmentType::PRODUCTION => [
           'statusCode' => $status->code,
           'message' => $status->name,

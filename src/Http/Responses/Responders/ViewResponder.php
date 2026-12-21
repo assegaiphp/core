@@ -54,7 +54,7 @@ class ViewResponder implements ResponderInterface
     }
 
     if ($response instanceof View) {
-      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::current();
+      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::resolveCurrent();
       $emissionResponse->setContentType(ContentType::HTML);
       $this->emitter->emit($this->viewEngine->load($response)->render(), $emissionResponse);
       return;

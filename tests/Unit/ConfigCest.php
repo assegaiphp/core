@@ -111,11 +111,11 @@ class ConfigCest
 
   public function testTheDatabaseMethod(UnitTester $I): void
   {
-    $database = Config::database('mysql', $this->databaseName);
+    $database = Config::getDatabaseConfig('mysql', $this->databaseName);
     $I->assertNotEmpty($database);
 
     $invalidDatabaseType = 'fakesql';
-    $nonExistentDatabase = Config::database($invalidDatabaseType, $this->databaseName);
+    $nonExistentDatabase = Config::getDatabaseConfig($invalidDatabaseType, $this->databaseName);
     $I->assertEmpty($nonExistentDatabase);
   }
 
@@ -146,8 +146,8 @@ class ConfigCest
 
   public function testTheEnvironmentMethod(UnitTester $I): void
   {
-    $isDevelopmentEnvironment = Config::environment() === EnvironmentType::DEVELOP;
-    $isProductionEnvironment = Config::environment() === EnvironmentType::PRODUCTION;
+    $isDevelopmentEnvironment = Config::getEnvironment() === EnvironmentType::DEVELOP;
+    $isProductionEnvironment = Config::getEnvironment() === EnvironmentType::PRODUCTION;
 
     $I->assertTrue($isDevelopmentEnvironment);
     $I->assertFalse($isProductionEnvironment);
@@ -156,21 +156,21 @@ class ConfigCest
   public function testEnvironmentMethodAcceptsCommonAliases(UnitTester $I): void
   {
     $_ENV['ENV'] = 'prod';
-    $I->assertSame(EnvironmentType::PRODUCTION, Config::environment());
+    $I->assertSame(EnvironmentType::PRODUCTION, Config::getEnvironment());
 
     $_ENV['ENV'] = 'PRODUCTION';
-    $I->assertSame(EnvironmentType::PRODUCTION, Config::environment());
+    $I->assertSame(EnvironmentType::PRODUCTION, Config::getEnvironment());
 
     $_ENV['ENV'] = 'DEV # inline comment';
-    $I->assertSame(EnvironmentType::DEVELOP, Config::environment());
+    $I->assertSame(EnvironmentType::DEVELOP, Config::getEnvironment());
 
     unset($_ENV['ENV']);
     unset($_SERVER['ENV']);
     $_ENV['APP_ENV'] = 'production';
-    $I->assertSame(EnvironmentType::PRODUCTION, Config::environment());
+    $I->assertSame(EnvironmentType::PRODUCTION, Config::getEnvironment());
 
     $_ENV['APP_ENV'] = 'development';
-    $I->assertSame(EnvironmentType::DEVELOP, Config::environment());
+    $I->assertSame(EnvironmentType::DEVELOP, Config::getEnvironment());
 
     $_ENV['ENV'] = 'DEV';
     unset($_ENV['APP_ENV']);
@@ -191,7 +191,7 @@ class ConfigCest
 
     $I->assertArrayNotHasKey('ENV', $_ENV);
     $I->assertArrayNotHasKey('DEBUG_MODE', $_ENV);
-    $I->assertSame(EnvironmentType::DEVELOP, Config::environment());
+    $I->assertSame(EnvironmentType::DEVELOP, Config::getEnvironment());
     $I->assertTrue(Config::isDebug());
   }
 

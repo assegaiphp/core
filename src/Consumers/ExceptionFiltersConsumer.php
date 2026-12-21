@@ -35,7 +35,7 @@ final readonly class ExceptionFiltersConsumer
       $exceptionTypes = $binding->exceptionTypes;
 
       if ($exceptionTypes === []) {
-        $exceptionTypes = ExceptionFilterMetadata::exceptionTypes(new ReflectionClass($filter));
+        $exceptionTypes = ExceptionFilterMetadata::getExceptionTypes(new ReflectionClass($filter));
       }
 
       if ($exceptionTypes === []) {

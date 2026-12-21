@@ -33,7 +33,7 @@ class DefaultResponder implements Interfaces\ResponderInterface
     }
 
     if (is_scalar($response)) {
-      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::current();
+      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::resolveCurrent();
       $emissionResponse->setContentType(\Assegai\Core\Enumerations\Http\ContentType::HTML);
       $this->emitter->emit((string)$response, $emissionResponse);
       return;

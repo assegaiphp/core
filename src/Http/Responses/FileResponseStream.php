@@ -45,7 +45,7 @@ final readonly class FileResponseStream
   /** @return Generator<int, string> */
   public function readChunks(FileByteRange $range): Generator
   {
-    if ($range->lastByte() >= $this->size || fseek($this->stream, $range->offset) !== 0) {
+    if ($range->getLastByte() >= $this->size || fseek($this->stream, $range->offset) !== 0) {
       throw new RuntimeException('The response file cannot satisfy the selected range.');
     }
 

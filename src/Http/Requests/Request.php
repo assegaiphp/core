@@ -125,7 +125,7 @@ class Request implements RequestInterface
      */
     private final function __construct(?RuntimeRequestContext $context = null)
     {
-        $context ??= RuntimeRequestContext::fromGlobals();
+        $context ??= RuntimeRequestContext::createFromGlobals();
         $this->serverData = $context->server;
         $this->queryData = $context->query;
         $this->postData = $context->post;
@@ -155,7 +155,7 @@ class Request implements RequestInterface
         $this->scheme = $this->resolveScheme($scheme);
         $this->host = $this->resolveHostName($host);
         // REQUEST_URI is encoded; the legacy query fallback was already decoded by PHP.
-        $this->path = $hasRequestUri ? self::pathFromUri($this->uri) : ($path ?: '/');
+        $this->path = $hasRequestUri ? self::decodePathFromUri($this->uri) : ($path ?: '/');
         $queryData = $this->queryData;
         unset($queryData['path']);
         $this->query = new RequestQuery((string)($this->serverData['QUERY_STRING'] ?? ''), $queryData);
@@ -260,7 +260,7 @@ class Request implements RequestInterface
             return false;
         }
 
-        $configuredProxies = Config::get('trustedProxies') ?? Config::environmentValue('TRUSTED_PROXIES');
+        $configuredProxies = Config::get('trustedProxies') ?? Config::getEnvironmentValue('TRUSTED_PROXIES');
 
         if (is_string($configuredProxies)) {
             $configuredProxies = array_map('trim', explode(',', $configuredProxies));
@@ -484,7 +484,7 @@ class Request implements RequestInterface
     }
 
     /**
-     * @deprecated Use Request::resolveCurrent() instead. Scheduled for removal after Assegai 1.0.0.
+     * @deprecated Use Request::resolveCurrent() instead. Scheduled for removal in Assegai Core 0.13.0.
      */
     public static function current(): Request
     {
@@ -521,7 +521,7 @@ class Request implements RequestInterface
      */
     public static function createFromGlobals(): Request
     {
-        return new Request(RuntimeRequestContext::fromGlobals());
+        return new Request(RuntimeRequestContext::createFromGlobals());
     }
 
     /**
@@ -579,8 +579,8 @@ class Request implements RequestInterface
             'app' => $this->app,
             'body' => $this->getBody(),
             'cookies' => $this->getCookies(),
-            'fresh' => $this->fresh(),
-            'headers' => $this->allHeaders(),
+            'fresh' => $this->isFresh(),
+            'headers' => $this->getHeaders(),
             'host_name' => $this->getHostName(),
             'method' => $this->getMethod(),
             'remote_ip' => $this->getRemoteIp(),
@@ -638,17 +638,32 @@ class Request implements RequestInterface
     /**
      * @return bool
      */
-    public function fresh(): bool
+    public function isFresh(): bool
     {
         return false;
     }
 
+    /** @deprecated Use isFresh() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public function fresh(): bool
+    {
+        return $this->isFresh();
+    }
+
     /**
-     * @return array
+     * @return array<array-key, mixed>
+     */
+    public function getHeaders(): array
+    {
+        return $this->allHeaders;
+    }
+
+    /**
+     * @deprecated Use getHeaders() instead. Scheduled for removal in Assegai Core 0.13.0.
+     * @return array<array-key, mixed>
      */
     public function allHeaders(): array
     {
-        return $this->allHeaders;
+        return $this->getHeaders();
     }
 
     /**
@@ -684,7 +699,7 @@ class Request implements RequestInterface
     }
 
     /** Decode the URI path exactly once, preserving literal plus signs and the original URI. */
-    public static function pathFromUri(string $uri): string
+    public static function decodePathFromUri(string $uri): string
     {
         $path = parse_url($uri, PHP_URL_PATH);
         if ($path === false || preg_match('/[\x00-\x1f\x7f]/', $uri)) {
@@ -695,6 +710,12 @@ class Request implements RequestInterface
             throw new BadRequestException('Invalid request path.');
         }
         return $decoded;
+    }
+
+    /** @deprecated Use decodePathFromUri() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public static function pathFromUri(string $uri): string
+    {
+        return self::decodePathFromUri($uri);
     }
 
     /**
@@ -739,7 +760,7 @@ class Request implements RequestInterface
 
     /**
      * @return string
-     * @deprecated No longer used by internal code and not recommended.
+     * @deprecated Use getUri() for the original request URI or getPath() for the decoded path. Scheduled for removal in Assegai Core 0.13.0.
      */
     public function path(): string
     {
@@ -858,9 +879,9 @@ class Request implements RequestInterface
      * request, null if non was set and false if the supplied token is invalid.
      * @throws NotImplementedException
      */
-    public function accessToken(bool $deconstruct = false): null|string|stdClass|false
+    public function getAccessToken(bool $deconstruct = false): null|string|stdClass|false
     {
-        $accessToken = $this->header('Authorization');
+        $accessToken = $this->getHeader('Authorization');
 
         if (empty($accessToken)) {
             return NULL;
@@ -882,17 +903,23 @@ class Request implements RequestInterface
         $tokenString = $matches[1];
 
         if ($deconstruct) {
-            return $this->deconstructToken($tokenString);
+            $this->deconstructToken($tokenString);
         }
 
         return $tokenString;
+    }
+
+    /** @deprecated Use getAccessToken() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public function accessToken(bool $deconstruct = false): null|string|stdClass|false
+    {
+        return $this->getAccessToken($deconstruct);
     }
 
     /**
      * @param string $name
      * @return string
      */
-    public function header(string $name): string
+    public function getHeader(string $name): string
     {
         $normalizedName = strtoupper(str_replace('-', '_', $name));
 
@@ -929,13 +956,28 @@ class Request implements RequestInterface
     }
 
     /**
+     * Reads a header from a framework request or an implementation of the 0.11 request interface.
+     *
+     * @internal
+     */
+    public static function readHeaderFrom(RequestInterface $request, string $name): string
+    {
+        return $request instanceof self ? $request->getHeader($name) : $request->header($name);
+    }
+
+    /** @deprecated Use getHeader() instead. Scheduled for removal in Assegai Core 0.13.0. */
+    public function header(string $name): string
+    {
+        return $this->getHeader($name);
+    }
+
+    /**
      * Deconstructs the access token.
      *
      * @param mixed $tokenString The access token to deconstruct.
-     * @return object The deconstructed access token.
      * @throws NotImplementedException
      */
-    private function deconstructToken(mixed $tokenString): object
+    private function deconstructToken(mixed $tokenString): never
     {
         // TODO: Implement deconstructToken() method.
         throw new NotImplementedException('Method not implemented.');

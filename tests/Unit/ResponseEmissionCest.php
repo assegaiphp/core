@@ -40,7 +40,7 @@ class ResponseEmissionCest
   public function testPhpResponseEmitterDoesNotTerminateExecution(UnitTester $I): void
   {
     $response = Response::create();
-    $response->plainText('Hello world');
+    $response->setPlainTextBody('Hello world');
     $response->setStatus(202);
     $emitter = new PhpResponseEmitter();
     $continued = false;
@@ -91,7 +91,7 @@ class ResponseEmissionCest
   public function testJsonResponderReturnsAfterRawEmission(UnitTester $I): void
   {
     $response = Response::create();
-    $response->jsonRaw([
+    $response->setRawJsonBody([
       'openapi' => '3.1.0',
       'info' => ['title' => 'Test API'],
     ]);
@@ -103,6 +103,26 @@ class ResponseEmissionCest
 
     $I->assertCount(1, $emitter->emissions);
     $I->assertSame('3.1.0', json_decode($emitter->emissions[0]['body'], true)['openapi']);
+  }
+
+  public function testLegacyBodyMethodsKeepTheSameResponse(UnitTester $I): void
+  {
+    $cases = [
+      ['json', 'setJsonBody', ['data' => true]],
+      ['jsonRaw', 'setRawJsonBody', ['data' => true]],
+      ['html', 'setHtmlBody', '<p>Hello</p>'],
+      ['plainText', 'setPlainTextBody', '<p>Hello</p>'],
+    ];
+
+    foreach ($cases as [$oldMethod, $newMethod, $body]) {
+      $old = Response::create();
+      $new = Response::create();
+      $I->assertSame($old, $old->{$oldMethod}($body));
+      $I->assertSame($new, $new->{$newMethod}($body));
+      $I->assertSame($new->getBody(), $old->getBody());
+      $I->assertSame($new->getContentType(), $old->getContentType());
+      $I->assertSame($new->shouldWrapJsonBody(), $old->shouldWrapJsonBody());
+    }
   }
 
   public function testPhpResponseEmitterWritesOnlyTheRequestedBytes(UnitTester $I): void

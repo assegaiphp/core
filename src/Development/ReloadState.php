@@ -21,7 +21,7 @@ final readonly class ReloadState
     }
     $this->filename = $paths->stateDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $options->stateFile);
     foreach ([$paths->applicationRoot, $paths->runtimeRoot] as $root) {
-      if (self::within($paths->stateDirectory, $root) || self::within($this->filename, $root)) {
+      if (self::isWithinDirectory($paths->stateDirectory, $root) || self::isWithinDirectory($this->filename, $root)) {
         throw new InvalidArgumentException('Development reload state must remain outside application and runtime code.');
       }
     }
@@ -38,7 +38,7 @@ final readonly class ReloadState
     $publication = $this->read($now ?? time());
     $published = null;
     if ($publication !== null && $publication['instanceId'] === $this->options->instanceId
-      && $publication['snapshot']->identity() === $this->options->initial->identity()) {
+      && $publication['snapshot']->getIdentity() === $this->options->initial->getIdentity()) {
       $published = ['selectionIdentity' => $publication['snapshot']->version, 'bundleSetId' => $publication['snapshot']->bundleSetId];
     }
     return [
@@ -60,9 +60,15 @@ final readonly class ReloadState
   }
 
   /** Heartbeats cannot introduce a success or replace another instance's successful selection. */
-  public function heartbeat(?int $now = null): bool
+  public function recordHeartbeat(?int $now = null): bool
   {
     return $this->write(ReloadAction::Heartbeat, $now ?? time());
+  }
+
+  /** @deprecated Use recordHeartbeat() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function heartbeat(?int $now = null): bool
+  {
+    return $this->recordHeartbeat($now);
   }
 
   /** Deactivate only this instance's current success; an older writer cannot stop its replacement. */
@@ -90,7 +96,7 @@ final readonly class ReloadState
         || preg_match('/\A[A-Za-z0-9_-]{16,128}\z/', $success['instanceId']) !== 1) {
         return null;
       }
-      $snapshot = ReloadSnapshot::fromArray(['version' => $success['version'] ?? null, 'bundles' => $success['bundles'] ?? null]);
+      $snapshot = ReloadSnapshot::createFromArray(['version' => $success['version'] ?? null, 'bundles' => $success['bundles'] ?? null]);
       return ['instanceId' => $success['instanceId'], 'snapshot' => $snapshot];
     } catch (InvalidArgumentException | JsonException | RuntimeException) {
       return null;
@@ -158,7 +164,7 @@ final readonly class ReloadState
       if ($action !== ReloadAction::Publish) {
         $current = $this->read($now);
         if ($current === null || $current['instanceId'] !== $this->options->instanceId
-          || $current['snapshot']->identity() !== $this->options->initial->identity()) {
+          || $current['snapshot']->getIdentity() !== $this->options->initial->getIdentity()) {
           return false;
         }
       }
@@ -236,7 +242,7 @@ final readonly class ReloadState
     }
   }
 
-  private static function within(string $path, string $directory): bool
+  private static function isWithinDirectory(string $path, string $directory): bool
   {
     if (PHP_OS_FAMILY === 'Windows') {
       $path = strtolower($path);

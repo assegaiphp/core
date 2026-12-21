@@ -33,12 +33,21 @@ class ViewMeta
   }
 
   /**
-   * @param array $meta
-   * @return static
+   * * @return static
+   * @param array<string, mixed> $meta
+   */
+  public static function createFromArray(array $meta): self
+  {
+    return new self(httpEquiv: $meta['httpEquiv'] ?? [], props: $meta['props'] ?? []);
+  }
+
+  /**
+   * @deprecated Use createFromArray() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param array<string, mixed> $meta
    */
   public static function fromArray(array $meta): self
   {
-    return new self(httpEquiv: $meta['httpEquiv'] ?? [], props: $meta['props'] ?? []);
+    return static::createFromArray($meta);
   }
 
   /**

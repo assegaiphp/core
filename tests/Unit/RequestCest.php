@@ -3,10 +3,12 @@
 namespace Unit;
 
 use Assegai\Core\Development\ReloadSnapshot;
+use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
 use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Runtimes\OpenSwooleHttpRuntime;
 use Assegai\Core\Interfaces\AppInterface;
+use Codeception\Stub;
 use ReflectionClass;
 use Tests\Mocks\MockApp;
 use Tests\Support\UnitTester;
@@ -34,6 +36,20 @@ class RequestCest
   public function testTheGetInstanceMethod(UnitTester $I): void
   {
     $I->assertInstanceOf(Request::class, $this->request);
+  }
+
+  public function testRenamedReadersKeepLegacyRequestsWorking(UnitTester $I): void
+  {
+    $request = $this->createRequest(server: ['HTTP_X_SAMPLE' => 'fixture']);
+    $I->assertSame('fixture', $request->getHeader('X-Sample'));
+    $I->assertSame($request->getHeader('X-Sample'), $request->header('X-Sample'));
+    $I->assertSame($request->getHeaders(), $request->allHeaders());
+    $I->assertSame($request->isFresh(), $request->fresh());
+
+    $custom = Stub::makeEmpty(RequestInterface::class, [
+      'header' => static fn(string $name): string => $name === 'X-Sample' ? 'custom' : '',
+    ]);
+    $I->assertSame('custom', Request::readHeaderFrom($custom, 'X-Sample'));
   }
 
   public function testTheAppGetterAndSetter(UnitTester $I): void

@@ -123,10 +123,10 @@ final class WebComponentConfiguration
         $url = self::normalizePublicUrl($config['bundleUrl'] ?? $config['bundlePath'] ?? $config['output'] ?? null)
             ?? WebComponentSupport::DEFAULT_BUNDLE_URL;
 
-        $url = $this->development?->bundleUrl($url) ?? $url;
-        $publicUrl = $this->development?->resourcePath($url) ?? $url;
+        $url = $this->development?->resolveBundleUrl($url) ?? $url;
+        $publicUrl = $this->development?->resolveResourcePath($url) ?? $url;
 
-        return filter_var($url, FILTER_VALIDATE_URL) || is_file($this->publicPath($publicUrl)) ? $url : null;
+        return filter_var($url, FILTER_VALIDATE_URL) || is_file($this->resolvePublicPath($publicUrl)) ? $url : null;
     }
 
     /** @return array<string, mixed> */
@@ -155,7 +155,7 @@ final class WebComponentConfiguration
         return str_starts_with($path, '/public/') ? substr($path, strlen('/public')) : $path;
     }
 
-    private function publicPath(string $url): string
+    private function resolvePublicPath(string $url): string
     {
         return Paths::join($this->runtimeRoot ?? $this->workingDirectory, 'public', ltrim($url, '/'));
     }

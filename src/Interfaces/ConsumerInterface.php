@@ -30,6 +30,7 @@ interface ConsumerInterface
    *
    * @param array|string|object ...$routes The routes to which the consumer applies.
    * @return $this The consumer instance.
+   * @deprecated Use MiddlewareConsumer::applyToRoutes() instead. Scheduled for removal in Assegai Core 0.13.0.
    */
   public function forRoutes(array|string|object ...$routes): self;
 }
