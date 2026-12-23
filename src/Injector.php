@@ -31,6 +31,7 @@ use Assegai\Core\Interfaces\ParameterResolverInterface;
 use Assegai\Core\Interfaces\ITokenStoreOwner;
 use Assegai\Core\Queues\QueueFactory;
 use Assegai\Core\Queues\QueueParameterResolver;
+use Assegai\Core\Runtimes\ModuleResolutionContext;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\Util\TypeManager;
 use Codeception\Attribute\Skip;
@@ -189,47 +190,7 @@ final class Injector implements ITokenStoreOwner, IContainer
           throw new ContainerException("$currentId is not injectable");
         }
 
-        // Handle non-instantiable classes
-        if (!$reflectionClass->isInstantiable()) {
-          if ($reflectionClass->hasMethod('getInstance')) {
-            /** @noinspection PhpUndefinedMethodInspection */
-            $resolvedInstances[$currentId] = $this->bindHandlerAttributes($currentId::getInstance(), $attributeReflections);
-            $this->storeResolvedDependency($currentId, $resolvedInstances[$currentId], $scope);
-            continue;
-          }
-
-          if ($reflectionClass->hasMethod('newInstance')) {
-            /** @noinspection PhpUndefinedMethodInspection */
-            $resolvedInstances[$currentId] = $this->bindHandlerAttributes($currentId::newInstance(), $attributeReflections);
-            $this->storeResolvedDependency($currentId, $resolvedInstances[$currentId], $scope);
-            continue;
-          }
-
-          throw new ContainerException("Class '$currentId' is not instantiable");
-        }
-
-        // Inspect constructor for dependencies
-        $constructor = $reflectionClass->getConstructor();
-
-        // No constructor -> instantiate directly
-        if (!$constructor) {
-          $resolvedInstances[$currentId] = $this->bindHandlerAttributes(new $currentId, $attributeReflections);
-          $this->storeResolvedDependency($currentId, $resolvedInstances[$currentId], $scope);
-          continue;
-        }
-
-        $parameters = $constructor->getParameters();
-
-        // No dependencies -> instantiate directly
-        if (empty($parameters)) {
-          $resolvedInstances[$currentId] = $this->bindHandlerAttributes(new $currentId, $attributeReflections);
-          $this->storeResolvedDependency($currentId, $resolvedInstances[$currentId], $scope);
-          continue;
-        }
-
-        // Resolve dependencies iteratively
-        $dependencies = $this->resolveDependencies(id: $currentId, parameters: $parameters);
-        $resolvedInstances[$currentId] = $this->bindHandlerAttributes($reflectionClass->newInstanceArgs($dependencies), $attributeReflections);
+        $resolvedInstances[$currentId] = $this->bindHandlerAttributes($this->instantiate($reflectionClass), $attributeReflections);
         $this->storeResolvedDependency($currentId, $resolvedInstances[$currentId], $scope);
       }
 
@@ -345,6 +306,39 @@ final class Injector implements ITokenStoreOwner, IContainer
   }
 
   /**
+   * Constructs a provider, controller or module in its own configuration scope.
+   * @param ReflectionClass<object> $target
+   * @internal
+   */
+  public function instantiate(ReflectionClass $target, ?string $moduleClass = null): object
+  {
+    $constructor = $target->getConstructor();
+    if ($constructor === null && $target->isInstantiable()) {
+      return $target->newInstance();
+    }
+
+    $context = new ModuleResolutionContext($this->getModuleManager(), $target->getName(), $moduleClass);
+    return $context->run(function () use ($target, $constructor): object {
+      $className = $target->getName();
+      if (!$target->isInstantiable()) {
+        return match (true) {
+          method_exists($className, 'getInstance') => $className::getInstance(),
+          method_exists($className, 'newInstance') => $className::newInstance(),
+          default => throw new ContainerException("Class '$className' is not instantiable"),
+        };
+      }
+
+      $dependencies = $this->resolveDependencies($className, $constructor?->getParameters() ?? []);
+      return $target->newInstanceArgs($dependencies);
+    });
+  }
+
+  private function getModuleManager(): ModuleManager
+  {
+    return $this->get(ModuleManager::class) ?? ModuleManager::getInstance();
+  }
+
+  /**
    * Resolves dependencies.
    *
    * @param string $id The dependency ID.
@@ -359,6 +353,11 @@ final class Injector implements ITokenStoreOwner, IContainer
       $paramName = $param->getName();
       $paramType = $param->getType();
       $resolveErrorPrefix = "Failed to resolve type $paramName";
+
+      if ((!$paramType instanceof ReflectionNamedType || $paramType->isBuiltin())
+        && $param->isDefaultValueAvailable()) {
+        return $param->getDefaultValue();
+      }
 
       if (! $paramType ) {
         throw new ResolveException(id: $id, message: "$resolveErrorPrefix — Illegal type — Undefined");
@@ -563,7 +562,7 @@ final class Injector implements ITokenStoreOwner, IContainer
    */
   private function assertDependencyAccessible(string $consumerId, string $dependencyId): void
   {
-    $moduleManager = ModuleManager::getInstance();
+    $moduleManager = $this->getModuleManager();
     $consumerModule = $this->resolveConsumerModule($consumerId, $moduleManager);
 
     if (null === $consumerModule) {
@@ -591,13 +590,19 @@ final class Injector implements ITokenStoreOwner, IContainer
    */
   private function resolveConsumerModule(string $consumerId, ModuleManager $moduleManager): ?string
   {
+    $context = ModuleResolutionContext::resolveCurrent();
+    if ($context?->modules === $moduleManager && $context->consumer === $consumerId && $context->module !== null) {
+      return $context->module;
+    }
+
     $providerOwner = $moduleManager->getProviderOwnerModule($consumerId);
 
     if (null !== $providerOwner) {
       return $providerOwner;
     }
 
-    $controllerOwner = ControllerManager::getInstance()->getOwningModule($consumerId);
+    $controllerManager = $this->get(ControllerManager::class) ?? ControllerManager::getInstance();
+    $controllerOwner = $controllerManager->getOwningModule($consumerId);
 
     if (null !== $controllerOwner) {
       return $controllerOwner;
@@ -918,7 +923,7 @@ final class Injector implements ITokenStoreOwner, IContainer
    * Binds handler attributes to an instance.
    *
    * @param mixed $instance The instance to bind the attributes to.
-   * @param ReflectionAttribute[] $reflectionAttributes The reflection attributes.
+   * @param \ReflectionAttribute<object>[] $reflectionAttributes The reflection attributes.
    * @return mixed The instance with the bound attributes.
    */
   private function bindHandlerAttributes(mixed $instance, array $reflectionAttributes): mixed

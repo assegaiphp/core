@@ -1,16 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: "#^Call to an undefined method ReflectionType\\:\\:getName\\(\\)\\.$#"
-			count: 1
-			path: src/App.php
-
-		-
-			message: "#^Call to an undefined method ReflectionType\\:\\:isBuiltin\\(\\)\\.$#"
-			count: 1
-			path: src/App.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\App\\:\\:getModuleTokens\\(\\) return type with generic class ReflectionAttribute does not specify its types\\: T$#"
 			count: 1
 			path: src/App.php
@@ -682,15 +672,7 @@ parameters:
 			count: 1
 			path: src/Injector.php
 
-		-
-			message: "#^Call to method getName\\(\\) on an unknown class Assegai\\\\Core\\\\ReflectionAttribute\\.$#"
-			count: 1
-			path: src/Injector.php
 
-		-
-			message: "#^Call to method newInstance\\(\\) on an unknown class Assegai\\\\Core\\\\ReflectionAttribute\\.$#"
-			count: 1
-			path: src/Injector.php
 
 		-
 			message: "#^Cannot call method getTypes\\(\\) on ReflectionType\\|null\\.$#"
@@ -812,15 +794,7 @@ parameters:
 			count: 1
 			path: src/Injector.php
 
-		-
-			message: "#^Parameter \\#2 \\$reflectionAttributes of method Assegai\\\\Core\\\\Injector\\:\\:bindHandlerAttributes\\(\\) expects array\\<Assegai\\\\Core\\\\ReflectionAttribute\\>, array\\<int, ReflectionAttribute\\<object\\>\\> given\\.$#"
-			count: 5
-			path: src/Injector.php
 
-		-
-			message: "#^Parameter \\$reflectionAttributes of method Assegai\\\\Core\\\\Injector\\:\\:bindHandlerAttributes\\(\\) has invalid type Assegai\\\\Core\\\\ReflectionAttribute\\.$#"
-			count: 1
-			path: src/Injector.php
 
 		-
 			message: "#^Property Assegai\\\\Core\\\\Injector\\:\\:\\$attributeInstances type has no value type specified in iterable type array\\.$#"
@@ -1003,26 +977,6 @@ parameters:
 			path: src/ModuleManager.php
 
 		-
-			message: "#^Offset 'exports' on array\\{declarations\\: array\\<string\\>, imports\\: array\\<string\\>, exports\\: array\\<string\\>, providers\\: array\\<string\\>, controllers\\: array\\<string\\>, config\\: array\\<string, mixed\\>\\} on left side of \\?\\? always exists and is not nullable\\.$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
-			message: "#^Offset 'imports' on array\\{declarations\\: array\\<string\\>, imports\\: array\\<string\\>, exports\\: array\\<string\\>, providers\\: array\\<string\\>, controllers\\: array\\<string\\>, config\\: array\\<string, mixed\\>\\} on left side of \\?\\? always exists and is not nullable\\.$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
-			message: "#^Offset 'providers' on array\\{declarations\\: array\\<string\\>, imports\\: array\\<string\\>, exports\\: array\\<string\\>, providers\\: array\\<string\\>, controllers\\: array\\<string\\>, config\\: array\\<string, mixed\\>\\} on left side of \\?\\? always exists and is not nullable\\.$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
-			message: "#^Offset 'providers' on array\\{imports\\: array\\<string\\>, exports\\: array\\<string\\>, providers\\: array\\<string\\>\\} on left side of \\?\\? always exists and is not nullable\\.$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
 			message: "#^PHPDoc tag @return with type ReflectionAttribute\\|null is not subtype of native type ReflectionClass\\|null\\.$#"
 			count: 1
 			path: src/ModuleManager.php
@@ -1089,16 +1043,6 @@ parameters:
 
 		-
 			message: "#^Property Assegai\\\\Core\\\\ModuleManager\\:\\:\\$moduleTokens with generic class ReflectionAttribute does not specify its types\\: T$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
-			message: "#^Property Assegai\\\\Core\\\\ModuleManager\\:\\:\\$providerModuleMap \\(array\\<class\\-string, class\\-string\\>\\) does not accept array\\<string, \\(int\\|string\\)\\>\\.$#"
-			count: 1
-			path: src/ModuleManager.php
-
-		-
-			message: "#^Property Assegai\\\\Core\\\\ModuleManager\\:\\:\\$providerModuleMap \\(array\\<class\\-string, class\\-string\\>\\) does not accept array\\<string, string\\>\\.$#"
 			count: 1
 			path: src/ModuleManager.php
 
@@ -1346,17 +1290,12 @@ parameters:
 
 		-
 			message: "#^Call to an undefined method ReflectionType\\:\\:getName\\(\\)\\.$#"
-			count: 8
+			count: 7
 			path: src/Routing/Router.php
 
 		-
 			message: "#^Call to an undefined method ReflectionType\\:\\:isBuiltin\\(\\)\\.$#"
 			count: 3
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Cannot call method getName\\(\\) on ReflectionType\\|null\\.$#"
-			count: 1
 			path: src/Routing/Router.php
 
 		-

@@ -36,6 +36,45 @@ That string has two parts:
 
 This format is preferred because it is explicit and easy to scan.
 
+## Using a different database in one module
+
+Set `data_source` on the module that declares your providers. In this example the
+store uses the MariaDB connection named `shop`. Administration and its audit
+module use the SQLite connection named `admin`.
+
+```php
+use Assegai\Core\Attributes\Modules\Module;
+
+#[Module(
+  imports: [AdminModule::class],
+  providers: [StoreService::class],
+  config: ['data_source' => 'mariadb:shop'],
+)]
+class AppModule {}
+
+#[Module(
+  imports: [AuditModule::class],
+  providers: [AdminService::class],
+  config: ['data_source' => 'sqlite:admin'],
+)]
+class AdminModule {}
+
+#[Module(providers: [AuditService::class])]
+class AuditModule {}
+```
+
+With Core 0.11.5, `#[InjectRepository]` uses the closest module setting when
+the entity leaves its data source unspecified. An exported service keeps the
+setting of the module that declares it. A child can override one setting and
+inherit the others. A setting on a child never changes its parent or siblings.
+
+If a shared module inherits conflicting values through different imports,
+Core raises a configuration error when the setting is read. Give the shared
+module its own explicit setting. You can inspect a module's effective value
+with `$modules->getConfig('data_source', AuditModule::class)` on the application's
+`ModuleManager`. Outside dependency injection, a lookup without a module reads
+the root module.
+
 ## `OrmRuntime::configure()` versus direct `DataSource`
 
 Use `OrmRuntime::configure()` when:

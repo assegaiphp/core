@@ -1829,27 +1829,7 @@ class App implements AppInterface
      */
     protected function instantiateLifecycleModule(string $moduleClass): object
     {
-        $reflectionClass = new ReflectionClass($moduleClass);
-        $constructor = $reflectionClass->getConstructor();
-
-        if (!$constructor || !$constructor->getParameters()) {
-            return $reflectionClass->newInstance();
-        }
-
-        $dependencies = [];
-
-        foreach ($constructor->getParameters() as $parameter) {
-            $type = $parameter->getType();
-
-            if (!$type || $type instanceof \ReflectionUnionType || $type->isBuiltin()) {
-                $dependencies[] = $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null;
-                continue;
-            }
-
-            $dependencies[] = $this->injector->resolve($type->getName());
-        }
-
-        return $reflectionClass->newInstanceArgs($dependencies);
+        return $this->injector->instantiate(new ReflectionClass($moduleClass), $moduleClass);
     }
 
     /**

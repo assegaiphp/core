@@ -7,19 +7,20 @@ use Assegai\Core\Attributes\Injectable;
 use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Consumers\MiddlewareConsumer;
 use Assegai\Core\Enumerations\Scope;
+use Assegai\Core\Exceptions\ConfigurationException;
 use Assegai\Core\Exceptions\Container\ContainerException;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Exceptions\Http\HttpException;
 use Assegai\Core\Interfaces\AssegaiModuleInterface;
 use Assegai\Core\Interfaces\ConfiguresInjectorInterface;
 use Assegai\Core\Interfaces\SingletonInterface;
+use Assegai\Core\Runtimes\ModuleResolutionContext;
 use Assegai\Core\Util\Debug\Log;
 use Assegai\Util\Path;
 use Psr\Log\LoggerInterface;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionException;
-use ReflectionUnionType;
 use Symfony\Component\Console\Logger\ConsoleLogger;
 use Symfony\Component\Console\Output\ConsoleOutput;
 
@@ -69,7 +70,7 @@ class ModuleManager implements SingletonInterface
    */
   protected array $providerTokens = [];
   /**
-   * @var array<class-string, class-string> A map of provider owner modules keyed by provider class.
+   * @var array<string, non-empty-list<class-string>> Declaring modules keyed by provider class.
    */
   protected array $providerModuleMap = [];
   /**
@@ -93,9 +94,9 @@ class ModuleManager implements SingletonInterface
    */
   protected array $declaredStyles = [];
   /**
-   * @var array<string, mixed> The configuration.
+   * @var array<string, array<string, mixed>> Settings declared by each module.
    */
-  protected array $config = [];
+  private array $moduleConfig = [];
   /**
    * @var Injector The injector.
    */
@@ -140,6 +141,10 @@ class ModuleManager implements SingletonInterface
    */
   public static function getInstance(): ModuleManager
   {
+    if ($context = ModuleResolutionContext::resolveCurrent()) {
+      return $context->modules;
+    }
+
     if (empty(self::$instance))
     {
       self::$instance = new ModuleManager();
@@ -191,6 +196,7 @@ class ModuleManager implements SingletonInterface
   public function buildModuleTokensList(string $rootToken): void
   {
     try {
+      $this->setRootModuleClass($rootToken);
       $this->moduleTokens = [];
       $this->moduleImportsMap = [];
       $this->moduleExportsMap = [];
@@ -198,7 +204,7 @@ class ModuleManager implements SingletonInterface
       $this->moduleParentMap = [$rootToken => null];
       $this->moduleParentsMap = [$rootToken => []];
       $this->moduleProviderAccessCache = [];
-      $this->config = [];
+      $this->moduleConfig = [];
       $this->declarationTokens = [];
       $stack = [$rootToken]; // Stack to simulate recursion
       $processedTokens = []; // Prevents redundant processing
@@ -230,10 +236,10 @@ class ModuleManager implements SingletonInterface
 
         $reflectionModuleAttribute = $this->lastLoadedAttributes[0];
 
-        /** @var array{declarations: string[], imports: string[], exports: string[], providers: string[], controllers: string[], config: array<string, mixed>} $args */
-        $args = $reflectionModuleAttribute->getArguments();
-        $imports = $args['imports'] ?? [];
-        $exports = $args['exports'] ?? [];
+        /** @var Module $module */
+        $module = $reflectionModuleAttribute->newInstance();
+        $imports = $module->imports;
+        $exports = $module->exports;
 
         // Add module to processed list
         $processedTokens[$currentToken] = true;
@@ -242,22 +248,13 @@ class ModuleManager implements SingletonInterface
         $this->moduleTokens[$currentToken] = $reflectionModuleAttribute;
         $this->moduleImportsMap[$currentToken] = $imports;
         $this->moduleExportsMap[$currentToken] = $exports;
-        foreach ($args['providers'] ?? [] as $providerClass) {
-          $this->providerModuleMap[$providerClass] = $currentToken;
+        $this->moduleConfig[$currentToken] = $module->config;
+        foreach ($module->providers as $providerClass) {
+          $this->providerModuleMap[$providerClass][] = $this->reflectionCache['rootToken'][$currentToken]->getName();
         }
 
-        // Merge config values
-        if (!empty($args['config'])) {
-          foreach ($args['config'] as $key => $value) {
-            $this->config[$key] = $value;
-          }
-        }
-
-        // Merge declarations
-        if (!empty($args['declarations'])) {
-          foreach ($args['declarations'] as $declaration) {
-            $this->declarationTokens[] = $declaration;
-          }
+        foreach ($module->declarations as $declaration) {
+          $this->declarationTokens[] = $declaration;
         }
 
         // Push imports onto the stack for later processing
@@ -277,22 +274,10 @@ class ModuleManager implements SingletonInterface
           }
         }
 
-        // Process exports
+        // Discover the entire graph before constructing any exported providers.
         foreach ($exports as $export) {
-          if ($this->isModuleClass($export)) {
-            if (!isset($processedTokens[$export])) {
-              $stack[] = $export;
-            }
-
-            continue;
-          }
-
-          if ($this->shouldCacheExportedDependency($export)) {
-            $resolvedExport = $this->injector->resolve($export);
-
-            if (null !== $resolvedExport) {
-              $this->injector->add($export, $resolvedExport);
-            }
+          if (!isset($processedTokens[$export]) && $this->isModuleClass($export)) {
+            $stack[] = $export;
           }
         }
       }
@@ -467,34 +452,22 @@ class ModuleManager implements SingletonInterface
   public function buildProviderTokensList(): void
   {
     $this->providerTokens = [];
-    $this->providerModuleMap = [];
     $this->moduleProviderAccessCache = [];
 
-    foreach ($this->moduleTokens as $moduleClass => $module) {
-      /** @var array{providers?: string[]} $args */
-      $args = $module->getArguments();
-
-      foreach ($args['providers'] ?? [] as $tokenId) {
-        $this->providerModuleMap[$tokenId] = $moduleClass;
+    foreach (array_keys($this->providerModuleMap) as $tokenId) {
+      if ($provider = $this->validateProvider($tokenId)) {
+        $this->providerTokens[$tokenId] = $provider;
+        if ($this->injector->getDependencyScope($tokenId, $provider) === Scope::DEFAULT) {
+          $this->injector->resolve($tokenId);
+        }
       }
     }
 
-    foreach ($this->moduleTokens as $moduleClass => $module) {
-      /** @var array{imports: string[], exports: string[], providers: string[]} $args */
-      $args = $module->getArguments();
-
-      foreach ($args['providers'] ?? [] as $tokenId) {
-        if ($provider = $this->validateProvider($tokenId)) {
-          $this->providerTokens[$tokenId] = $provider;
-          $scope = $this->injector->getDependencyScope($tokenId, $provider);
-
-          if ($scope === \Assegai\Core\Enumerations\Scope::DEFAULT) {
-            $instance = $this->injector->resolve($tokenId);
-
-            if ($instance) {
-              $this->injector->add($tokenId, $instance);
-            }
-          }
+    foreach ($this->moduleExportsMap as $exports) {
+      foreach ($exports as $export) {
+        if (!isset($this->moduleTokens[$export]) && !isset($this->providerTokens[$export])
+          && $this->shouldCacheExportedDependency($export)) {
+          $this->injector->resolve($export);
         }
       }
     }
@@ -617,27 +590,7 @@ class ModuleManager implements SingletonInterface
       $this->reflectionCache['rootToken'][$className] = new ReflectionClass($className);
     }
 
-    $reflectionClass = $this->reflectionCache['rootToken'][$className];
-    $constructor = $reflectionClass->getConstructor();
-
-    if (!$constructor || !$constructor->getParameters()) {
-      return $reflectionClass->newInstance();
-    }
-
-    $dependencies = [];
-
-    foreach ($constructor->getParameters() as $parameter) {
-      $type = $parameter->getType();
-
-      if (!$type || $type instanceof ReflectionUnionType || $type->isBuiltin()) {
-        $dependencies[] = $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null;
-        continue;
-      }
-
-      $dependencies[] = $this->injector->resolveForConsumer($className, $type->getName());
-    }
-
-    return $reflectionClass->newInstanceArgs($dependencies);
+    return $this->injector->instantiate($this->reflectionCache['rootToken'][$className], $className);
   }
 
   /**
@@ -662,7 +615,8 @@ class ModuleManager implements SingletonInterface
    */
   public function getProviderOwnerModule(string $providerClass): ?string
   {
-    return $this->providerModuleMap[$providerClass] ?? null;
+    $owners = $this->providerModuleMap[$providerClass] ?? [];
+    return $owners[array_key_last($owners)] ?? null;
   }
 
   /**
@@ -864,14 +818,54 @@ class ModuleManager implements SingletonInterface
   }
 
   /**
-   * Returns the config value for the given key.
-   *
-   * @param string $key The config key.
-   * @return mixed The config value.
+   * Reads the consumer's module settings during injection, or the root settings
+   * outside injection. An explicit module selects its own branch of the graph.
+   * @throws ConfigurationException When the consumer has conflicting defaults.
    */
-  public function getConfig(string $key): mixed
+  public function getConfig(string $key, ?string $moduleClass = null): mixed
   {
-    return $this->config[$key] ?? null;
+    $context = ModuleResolutionContext::resolveCurrent();
+    if ($moduleClass !== null) {
+      if (!isset($this->moduleTokens[$moduleClass])) {
+        throw new ConfigurationException("Unknown module $moduleClass.");
+      }
+      $pending = [$moduleClass];
+    } elseif ($context?->modules === $this && $context->module !== null) {
+      $pending = [$context->module];
+    } elseif ($context?->modules === $this) {
+      $pending = $this->providerModuleMap[$context->consumer] ?? [$this->rootModuleClass];
+    } else {
+      $pending = [$this->rootModuleClass];
+    }
+
+    // Stop at the nearest declaration on each import path. A shared provider
+    // has one instance, so all paths must select the same value for this key.
+    $visited = [];
+    $source = null;
+    $value = null;
+    while ($pending !== []) {
+      $module = array_pop($pending);
+      if (isset($visited[$module])) {
+        continue;
+      }
+      $visited[$module] = true;
+      $settings = $this->moduleConfig[$module] ?? [];
+      if ($module !== $this->rootModuleClass && !array_key_exists($key, $settings)) {
+        foreach ($this->getParentModules($module) ?: [$this->rootModuleClass] as $parent) {
+          $pending[] = $parent;
+        }
+        continue;
+      }
+
+      $candidate = $settings[$key] ?? null;
+      if ($source !== null && $value !== $candidate) {
+        throw new ConfigurationException("Conflicting '$key' settings in $source and $module. Set '$key' on the shared module.");
+      }
+      $source = $module;
+      $value = $candidate;
+    }
+
+    return $value;
   }
 
   /**

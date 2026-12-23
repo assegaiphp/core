@@ -242,7 +242,7 @@ final class Router
 
         $controllerMatch = $this->getControllerCandidateMatchData($activatedRouteContext, $request);
         $request->setHostParams($controllerMatch['host_params'] ?? []);
-        $controller = $this->activateController($activatedRouteContext['controller']);
+        $controller = $this->activateController($activatedRouteContext['controller'], $activatedRouteContext['module']);
         $this->activatedControllerRouteContexts[$controller] = $activatedRouteContext;
 
         return $controller;
@@ -838,42 +838,19 @@ final class Router
      * Activates the given controller.
      *
      * @param ReflectionClass $reflectionController The reflection instance of the controller to be activated.
+     * @param string $moduleClass The module matched by the route.
      * @return object Returns an instance of the activated controller
      * @throws ReflectionException
      */
-    private function activateController(ReflectionClass $reflectionController): object
+    private function activateController(ReflectionClass $reflectionController, string $moduleClass): object
     {
-        $dependencies = [];
-
-        if ($constructor = $reflectionController->getConstructor()) {
-            $constructorParams = $constructor->getParameters();
-
-            # Instantiate attributes
-            $controllerReflectionAttributes = $reflectionController->getAttributes();
-            $controllerAttributes = [];
-
-            foreach ($controllerReflectionAttributes as $controllerAttribute) {
-                $controllerAttributes[] = $controllerAttribute->newInstance();
-            }
-
-            foreach ($constructorParams as $param) {
-                try {
-                    $dependencies[] = $this->injector->resolveForConsumer($reflectionController->getName(), $param->getType()->getName());
-                } catch (Exception $exception) {
-                    throw new ContainerException(
-                        sprintf(
-                            'Failed to resolve %s for controller %s: %s',
-                            $param->getType()?->getName() ?? '$unknown',
-                            $reflectionController->getName(),
-                            $exception->getMessage(),
-                        ),
-                        previous: $exception,
-                    );
-                }
+        if ($reflectionController->getConstructor()) {
+            foreach ($reflectionController->getAttributes() as $attribute) {
+                $attribute->newInstance();
             }
         }
 
-        return $reflectionController->newInstanceArgs($dependencies);
+        return $this->injector->instantiate($reflectionController, $moduleClass);
     }
 
     /**
