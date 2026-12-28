@@ -4,6 +4,7 @@ namespace Assegai\Core\Pipes;
 
 use Assegai\Core\Exceptions\Http\BadRequestException;
 use Assegai\Core\Interfaces\IPipeTransform;
+use Assegai\Core\Util\TypeManager;
 use stdClass;
 
 class ParseIntPipe implements IPipeTransform
@@ -16,9 +17,9 @@ class ParseIntPipe implements IPipeTransform
    */
   public function transform(mixed $value, array|stdClass|null $metaData = null): int
   {
-    if (!is_numeric($value))
+    if (!TypeManager::canParseInteger($value))
     {
-      throw new BadRequestException("$value is not a numeric string");
+      throw new BadRequestException('Expected a number in the integer range.');
     }
 
     return intval($value);

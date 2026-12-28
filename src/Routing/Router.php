@@ -47,10 +47,8 @@ use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Injector;
 use Assegai\Core\Interceptors\InterceptorsConsumer;
 use Assegai\Core\Interfaces\IOnGuard;
-use Assegai\Core\Interfaces\IPipeTransform;
 use Assegai\Core\Interfaces\MiddlewareInterface;
 use Assegai\Core\ModuleManager;
-use Assegai\Core\Util\TypeManager;
 use Assegai\Core\Util\Validator;
 use Exception;
 use InvalidArgumentException;
@@ -61,7 +59,6 @@ use ReflectionMethod;
 use ReflectionParameter;
 use ReflectionUnionType;
 use stdClass;
-use Symfony\Component\Console\Output\ConsoleOutput;
 use Twig\Error\LoaderError;
 use Twig\Error\RuntimeError;
 use Twig\Error\SyntaxError;
@@ -1759,6 +1756,12 @@ final class Router
         $params = $activatedHandler->getParameters();
 
         foreach ($params as $param) {
+            // An explicit body binding owns its input, including plain DTOs and nullable fields.
+            if ($param->getAttributes(Body::class) !== []) {
+                $dependencies[] = $this->injector->resolveBuiltIn($param, $request);
+                continue;
+            }
+
             $paramIsUnionType = $param->getType() instanceof ReflectionUnionType;
             $paramAttributeReflections = $param->getAttributes();
 
@@ -1842,31 +1845,6 @@ final class Router
                     return $request->getQuery()->get($paramAttributeInstance->key) ??
                         ($param->isOptional() ? $param->getDefaultValue() : null);
 
-                case Body::class:
-                    $output = new ConsoleOutput();
-                    $output->setDecorated(true);
-
-                    if (empty($paramAttributeArgs)) {
-                        $body = ($paramTypeName === 'string')
-                            ? json_encode($request->getBody())
-                            : $request->getBody();
-                    } else {
-                        $key = $param->getName();
-                        $body = $paramAttributeInstance->value ?? null;
-
-                        if ($paramAttributeInstance->pipes) {
-                            if (is_array($paramAttributeInstance->pipes)) {
-                                foreach ($paramAttributeInstance->pipes as $pipe) {
-                                    $body = $this->transformBody($pipe, $body);
-                                }
-                            } else {
-                                $body = $this->transformBody($paramAttributeInstance->pipes, $body);
-                            }
-                        }
-                    }
-
-                    return is_object($body) ? TypeManager::castObjectToUserType($body, $paramTypeName) : $body;
-
                 case Req::class:
                     return $request;
 
@@ -1877,47 +1855,10 @@ final class Router
                     if (property_exists($paramAttributeInstance, 'value')) {
                         return $paramAttributeInstance->value;
                     }
-//        case Request::class:
-//          $dependency = $request;
-//          break;
-//        case Response::class:
-//          $dependency = Response::getInstance();
-//          break;
-//        case Body::class:
-//          $body = Request::getInstance()->getBody();
-//          if ($body->value) {
-//            $dependency = $body->value;
-//          } else {
-//            foreach ($body as $key => $value) {
-//              if (property_exists($dependency, $key)) {
-//                $dependency->$key = $value;
-//              }
-//            }
-//          }
-//          break;
             }
         }
 
         return $dependency;
-    }
-
-    /**
-     * Transforms the given body using the given pipe.
-     *
-     * @param string|IPipeTransform $pipe The pipe to be used for transformation.
-     * @param mixed $body The body to be transformed.
-     * @param array|stdClass|null $metaData The body to be transformed.
-     * @return mixed The transformed body.
-     * @throws ContainerException
-     * @throws ReflectionException
-     */
-    private function transformBody(string|IPipeTransform $pipe, mixed $body, array|stdClass|null $metaData = null): mixed
-    {
-        if (is_string($pipe)) {
-            $pipe = $this->injector->resolve($pipe);
-        }
-
-        return $pipe->transform($body, $metaData);
     }
 
     /**

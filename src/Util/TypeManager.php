@@ -13,6 +13,7 @@ use ReflectionEnum;
 use ReflectionException;
 use ReflectionIntersectionType;
 use ReflectionNamedType;
+use ReflectionParameter;
 use ReflectionProperty;
 use ReflectionType;
 use ReflectionUnionType;
@@ -120,6 +121,20 @@ class TypeManager
     return self::$propertyTypeCache[$targetType];
   }
 
+  /**
+   * Apply the same input checks to an individual body field and a property of a DTO.
+   * @internal
+   */
+  public static function bindBodyValue(ReflectionParameter $parameter, mixed $value): mixed
+  {
+    $type = $parameter->getType();
+    if ($value instanceof stdClass && $type instanceof ReflectionNamedType && $type->getName() === 'string') {
+      return json_encode($value, JSON_THROW_ON_ERROR);
+    }
+
+    return self::getValidPropertyValue($type, $parameter->getName(), $value);
+  }
+
   protected static function getValidPropertyValue(
     ?ReflectionType $propertyReflectionType,
     int|string $key,
@@ -217,7 +232,11 @@ class TypeManager
     }
 
     if (in_array($typeName, ['string', 'int', 'float', 'bool'], true)) {
-      if (is_scalar($value)) {
+      if (is_bool($value) || match ($typeName) {
+        'int' => self::canParseInteger($value),
+        'float' => self::canParseFloat($value),
+        default => is_scalar($value),
+      }) {
         return $value;
       }
 
@@ -298,6 +317,24 @@ class TypeManager
     }
 
     return $value;
+  }
+
+  /** @internal */
+  public static function canParseInteger(mixed $value): bool
+  {
+    if (!is_numeric($value)) {
+      return false;
+    }
+
+    // Keep in-range integer strings exact. PHP_INT_MAX may round up when converted to float.
+    $number = $value + 0;
+    return is_int($number) || ($number >= PHP_INT_MIN && $number < -(float)PHP_INT_MIN);
+  }
+
+  /** @internal */
+  public static function canParseFloat(mixed $value): bool
+  {
+    return is_numeric($value) && is_finite((float)$value);
   }
 
   /**

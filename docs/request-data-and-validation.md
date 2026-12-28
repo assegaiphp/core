@@ -70,38 +70,37 @@ Built-in pipes currently include:
 - `ParseFilePipe`
 - `MapProperties`
 
-At the application level, `App` also exposes `useGlobalPipes(...)`. In practice, the clearest request-time pipe flow is still decorator-bound parameter handling, especially on `#[Body(...)]`.
+## Validate a request body
 
-## App-level pipe registration
-
-Assegai exposes an app-level `useGlobalPipes(...)` API in `bootstrap.php`:
+Attach `ValidationPipe` to a body parameter to check the values submitted by the client.
+For example, the following handler rejects a post with an empty title or body with HTTP 400.
+The service receives the validated object only when the checks pass.
 
 ```php
-<?php
-
-use Assegai\Core\AssegaiFactory;
+use Assegai\Core\Attributes\Http\Body;
+use Assegai\Core\Attributes\Http\Post;
 use Assegai\Core\Pipes\ValidationPipe;
-use Assegaiphp\BlogApi\AppModule;
+use Assegaiphp\BlogApi\Posts\DTOs\CreatePostDTO;
 
-require __DIR__ . '/vendor/autoload.php';
-
-function bootstrap(): void
+#[Post]
+public function create(#[Body(pipes: ValidationPipe::class)] CreatePostDTO $dto): mixed
 {
-  $app = AssegaiFactory::createFromProject(AppModule::class, __DIR__);
-  $app->useGlobalPipes(new ValidationPipe());
-  $app->run();
+  return $this->postsService->create($dto);
 }
-
-bootstrap();
 ```
 
-If your target app version uses that app-level pipe path, this keeps validation close to the HTTP boundary instead of scattering it through every service method.
-
-The clearest request-time pipe path is still decorator-bound parameter handling such as `#[Body(pipes: ...)]`.
+Use `#[Body('title')]` to select a single field. If the field is missing, the
+parameter's default applies. A nullable parameter without a default receives `null`.
+A required field that is missing produces HTTP 400. An explicit JSON `null`
+is checked against the parameter type.
 
 ## Apply a pipe to a bound request body
 
-Because `#[Body]` accepts a `pipes` argument, you can transform payloads before they are cast into your DTO.
+Body pipes can be instances or class names. Each registration runs once.
+Input pipes run on the selected field or the whole request body. Core then
+maps the result to the parameter type. Pipes that implement
+`BoundValuePipeInterface`, including `ValidationPipe`, receive that mapped value.
+Pipes run in declaration order within each stage.
 
 Start with a generated pipe:
 
@@ -256,8 +255,10 @@ That keeps the contract obvious at a glance:
 ```mermaid
 flowchart LR
   A["HTTP request body"] --> B["#[Body(...)]"]
-  B --> C["Optional pipe stage"]
-  C --> D["PostsController"]
+  B --> C["Transform input"]
+  C --> F["Bind DTO"]
+  F --> G["Validate DTO"]
+  G --> D["PostsController"]
   D --> E["PostsService"]
   E --> F["Repository or domain logic"]
 ```

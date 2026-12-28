@@ -775,11 +775,6 @@ parameters:
 			path: src/Injector.php
 
 		-
-			message: "#^Parameter \\#1 \\$object of static method Assegai\\\\Core\\\\Util\\\\TypeManager\\:\\:castObjectToUserType\\(\\) expects stdClass, object given\\.$#"
-			count: 1
-			path: src/Injector.php
-
-		-
 			message: "#^Parameter \\#1 \\$objectOrClass of class ReflectionClass constructor expects class\\-string\\<T of object\\>\\|T of object, string given\\.$#"
 			count: 1
 			path: src/Injector.php
@@ -1429,11 +1424,6 @@ parameters:
 			path: src/Routing/Router.php
 
 		-
-			message: "#^Method Assegai\\\\Core\\\\Routing\\\\Router\\:\\:transformBody\\(\\) has parameter \\$metaData with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Routing/Router.php
-
-		-
 			message: "#^PHPDoc tag @param for parameter \\$middleware with type Assegai\\\\Core\\\\Interfaces\\\\MiddlewareInterface\\|\\(callable\\)\\|class\\-string\\<Assegai\\\\Core\\\\Interfaces\\\\MiddlewareInterface\\> is not subtype of native type object\\|string\\.$#"
 			count: 1
 			path: src/Routing/Router.php
@@ -1445,11 +1435,6 @@ parameters:
 
 		-
 			message: "#^Parameter \\#1 \\$middlewareClass of method Assegai\\\\Core\\\\Routing\\\\Router\\:\\:resolveMiddlewareInstance\\(\\) expects class\\-string\\<Assegai\\\\Core\\\\Interfaces\\\\MiddlewareInterface\\>, string given\\.$#"
-			count: 1
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Parameter \\#1 \\$object of static method Assegai\\\\Core\\\\Util\\\\TypeManager\\:\\:castObjectToUserType\\(\\) expects stdClass, object given\\.$#"
 			count: 1
 			path: src/Routing/Router.php
 

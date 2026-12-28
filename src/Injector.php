@@ -31,9 +31,9 @@ use Assegai\Core\Interfaces\ParameterResolverInterface;
 use Assegai\Core\Interfaces\ITokenStoreOwner;
 use Assegai\Core\Queues\QueueFactory;
 use Assegai\Core\Queues\QueueParameterResolver;
+use Assegai\Core\Routing\RequestBodyBinder;
 use Assegai\Core\Runtimes\ModuleResolutionContext;
 use Assegai\Core\Runtimes\RuntimeContext;
-use Assegai\Core\Util\TypeManager;
 use Codeception\Attribute\Skip;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -627,6 +627,14 @@ final class Injector implements ITokenStoreOwner, IContainer
    */
   public function resolveBuiltIn(ReflectionParameter $param, Request $request, bool $isUnionType = false): mixed
   {
+    $body = $param->getAttributes(Body::class)[0] ?? null;
+    if ($body !== null) {
+      if ($body->isRepeated()) {
+        throw new ContainerException('A handler parameter can have only one Body attribute.');
+      }
+      return (new RequestBodyBinder($this))->bind($request, $param, ...$body->getArguments());
+    }
+
     $paramType = $param->getType();
     $paramTypeName = match(true) {
       $isUnionType => ltrim(array_reduce($paramType->getTypes(), fn($carry, $type) => $carry . '|' . $type->getName(), '') ?? '', '|'),
@@ -658,19 +666,6 @@ final class Injector implements ITokenStoreOwner, IContainer
 
           return $request->getQuery()->toArray()[$param->getName()] ??
             ($param->isOptional() ? $param->getDefaultValue() : null);
-
-        case Body::class:
-          $body = null;
-          if (empty($paramAttributeArgs)) {
-            $body = ($paramTypeName === 'string')
-              ? json_encode($request->getBody())
-              : $request->getBody();
-          } else {
-            $key = $param->getName();
-            $body = $paramAttributeInstance->value ?? null;
-          }
-
-          return is_object($body) ? TypeManager::castObjectToUserType($body, $paramTypeName) : $body;
 
         case Req::class:
           return $request;
