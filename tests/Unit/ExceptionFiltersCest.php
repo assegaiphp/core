@@ -78,7 +78,7 @@ final class HandlerUnauthorizedFilter implements ExceptionFilterInterface
     $response = $host->switchToHttp()->getResponse();
     $response->reset();
     $response->setStatus(409);
-    $response->jsonRaw(['handled' => 'handler']);
+    $response->setRawJsonBody(['handled' => 'handler']);
   }
 }
 
@@ -113,7 +113,7 @@ final readonly class TeapotExceptionFilter implements ExceptionFilterInterface
     $response = $host->switchToHttp()->getResponse();
     $response->reset();
     $response->setStatus(418);
-    $response->jsonRaw(['handled' => $throwable->getMessage()]);
+    $response->setRawJsonBody(['handled' => $throwable->getMessage()]);
   }
 }
 

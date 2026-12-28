@@ -17,14 +17,17 @@ interface RequestInterface
 
   public function toJSON(): string;
 
+  /** @deprecated Use Request::getHeader() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function header(string $name): string;
 
+  /** @deprecated Use Request::getHeaders() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function allHeaders(): array;
 
   public function getUri(): string;
 
   public function getPath(): string;
 
+  /** @deprecated Use getUri() for the original request URI or getPath() for the decoded path instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function path(): string;
 
   public function getLimit(): int;
@@ -39,6 +42,7 @@ interface RequestInterface
 
   public function getLang(): string;
 
+  /** @deprecated Use Request::isFresh() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function fresh(): bool;
 
   public function getHostName(): string;
@@ -63,6 +67,7 @@ interface RequestInterface
 
   public function getQuery(): RequestQuery;
 
+  /** @deprecated Use Request::getAccessToken() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function accessToken(bool $deconstruct = false): null|string|stdClass|false;
 
   public function extractParams(string $path, string $pattern): void;

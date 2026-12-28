@@ -32,7 +32,7 @@ class RuntimeProbeController
   #[Get]
   public function index(RequestInterface $request): Response
   {
-    return Response::current()->jsonRaw([
+    return Response::resolveCurrent()->setRawJsonBody([
       'path' => $request->getPath(),
       'limit' => $request->getLimit(),
       'lang' => $request->getLang(),
@@ -47,13 +47,13 @@ class RuntimeProbeController
   {
     $_SESSION['principal'] = 'alice';
 
-    return Response::current()->jsonRaw(['stored' => 'alice']);
+    return Response::resolveCurrent()->setRawJsonBody(['stored' => 'alice']);
   }
 
   #[Get('session/read')]
   public function readSession(): Response
   {
-    return Response::current()->jsonRaw(['principal' => $_SESSION['principal'] ?? null]);
+    return Response::resolveCurrent()->setRawJsonBody(['principal' => $_SESSION['principal'] ?? null]);
   }
 
   #[Get('session/view')]
@@ -65,7 +65,7 @@ class RuntimeProbeController
   #[Post('json')]
   public function inspectJson(RequestInterface $request): Response
   {
-    return Response::current()->jsonRaw([
+    return Response::resolveCurrent()->setRawJsonBody([
       'body' => $request->getBody(),
       'session_active' => session_status() === PHP_SESSION_ACTIVE,
     ]);
@@ -74,7 +74,7 @@ class RuntimeProbeController
   #[Post('ignore-json')]
   public function ignoreJson(): Response
   {
-    return Response::current()->jsonRaw(['ok' => true]);
+    return Response::resolveCurrent()->setRawJsonBody(['ok' => true]);
   }
 
   #[Get('session/regenerate')]
@@ -83,7 +83,7 @@ class RuntimeProbeController
     $previousSessionId = session_id();
     session_regenerate_id(true);
 
-    return Response::current()->jsonRaw([
+    return Response::resolveCurrent()->setRawJsonBody([
       'previous' => $previousSessionId,
       'current' => session_id(),
     ]);
@@ -104,7 +104,7 @@ class WorkerErrorProbeController
   #[Get('ok')]
   public function ok(RequestInterface $request): Response
   {
-    return Response::current()->jsonRaw([
+    return Response::resolveCurrent()->setRawJsonBody([
       'path' => $request->getPath(),
       'limit' => $request->getLimit(),
       'cookie' => $request->getCookies('mode'),
@@ -132,7 +132,7 @@ final class LifecycleProbeController
   #[Get]
   public function index(): Response
   {
-    return Response::current()->jsonRaw(['ok' => true]);
+    return Response::resolveCurrent()->setRawJsonBody(['ok' => true]);
   }
 }
 
@@ -562,7 +562,7 @@ class RuntimeCest
     $response = HttpResponse::create();
     $response->setStatus(201);
     $response->setHeader('X-Runtime', 'openswoole');
-    $response->jsonRaw(['ok' => true]);
+    $response->setRawJsonBody(['ok' => true]);
 
     $emitter->emit('{"ok":true}', $response);
 
@@ -640,7 +640,9 @@ class RuntimeCest
 
     $I->assertSame($request, Request::resolveCurrent());
     $I->assertSame($request, Request::current());
+    $I->assertSame($response, HttpResponse::resolveCurrent());
     $I->assertSame($response, HttpResponse::current());
+    $I->assertSame($responder, Responder::resolveCurrent());
     $I->assertSame($responder, Responder::current());
   }
 
@@ -1426,7 +1428,7 @@ PHP);
     $runtime = new OpenSwooleHttpRuntime(serverFactory: $this->createFakeOpenSwooleFactory($server));
     $app = AssegaiFactory::create(RuntimeAwareAppModule::class, $runtime);
     $app->enableCors(static function (RequestInterface $request): array {
-      if ($request->header('X-Inspect-Body') !== '') {
+      if ($request->getHeader('X-Inspect-Body') !== '') {
         $request->getBody();
       }
       return ['origin' => ['https://console.example.com']];

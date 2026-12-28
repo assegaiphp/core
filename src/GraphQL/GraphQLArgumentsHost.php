@@ -25,7 +25,7 @@ class GraphQLArgumentsHost implements IHttpArgumentsHost
    */
   public function getResponse(): ResponseInterface
   {
-    return Response::current();
+    return Response::resolveCurrent();
   }
 
   /**

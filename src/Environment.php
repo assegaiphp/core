@@ -35,7 +35,7 @@ class Environment
    */
   public static function isProduction(): bool
   {
-    return Config::environment() === EnvironmentType::PRODUCTION;
+    return Config::getEnvironment() === EnvironmentType::PRODUCTION;
   }
 
   /**
@@ -45,7 +45,7 @@ class Environment
    */
   public static function isStaging(): bool
   {
-    return Config::environment() === EnvironmentType::STAGING;
+    return Config::getEnvironment() === EnvironmentType::STAGING;
   }
 
   /**
@@ -55,7 +55,7 @@ class Environment
    */
   public static function isLocal(): bool
   {
-    return Config::environment() === EnvironmentType::LOCAL;
+    return Config::getEnvironment() === EnvironmentType::LOCAL;
   }
 
   /**
@@ -65,7 +65,7 @@ class Environment
    */
   public static function isQA(): bool
   {
-    return Config::environment() === EnvironmentType::QA;
+    return Config::getEnvironment() === EnvironmentType::QA;
   }
 
   /**
@@ -75,7 +75,7 @@ class Environment
    */
   public static function isDev(): bool
   {
-    return Config::environment() === EnvironmentType::DEVELOP;
+    return Config::getEnvironment() === EnvironmentType::DEVELOP;
   }
 
   /**
@@ -85,6 +85,6 @@ class Environment
    */
   public static function isTest(): bool
   {
-    return Config::environment() === EnvironmentType::TEST;
+    return Config::getEnvironment() === EnvironmentType::TEST;
   }
 }

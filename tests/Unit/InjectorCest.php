@@ -243,7 +243,7 @@ PHP);
 
     $I->assertInstanceOf(FrameworkAwareService::class, $service);
     $I->assertSame(Request::resolveCurrent(), $service->request);
-    $I->assertSame(Response::current(), $service->response);
+    $I->assertSame(Response::resolveCurrent(), $service->response);
     $I->assertInstanceOf(ProjectConfig::class, $service->projectConfig);
     $I->assertInstanceOf(Session::class, $service->session);
     $I->assertSame(Session::getInstance(), $service->session);
@@ -259,11 +259,11 @@ PHP);
     $I->assertSame($app, $injector->get(App::class));
     $I->assertSame($app, $injector->get(AppInterface::class));
     $I->assertSame(Request::resolveCurrent(), RuntimeContext::get(Request::class));
-    $I->assertSame(Response::current(), RuntimeContext::get(Response::class));
+    $I->assertSame(Response::resolveCurrent(), RuntimeContext::get(Response::class));
     $I->assertSame(Request::resolveCurrent(), RuntimeContext::get(RequestInterface::class));
-    $I->assertSame(Response::current(), RuntimeContext::get(ResponseInterface::class));
-    $I->assertSame(Responder::current(), RuntimeContext::get(Responder::class));
-    $I->assertSame(Responder::current(), RuntimeContext::get(ResponderInterface::class));
+    $I->assertSame(Response::resolveCurrent(), RuntimeContext::get(ResponseInterface::class));
+    $I->assertSame(Responder::resolveCurrent(), RuntimeContext::get(Responder::class));
+    $I->assertSame(Responder::resolveCurrent(), RuntimeContext::get(ResponderInterface::class));
     $I->assertInstanceOf(ProjectConfig::class, $injector->get(ProjectConfig::class));
     $I->assertSame(Session::getInstance(), $injector->get(Session::class));
   }
@@ -281,7 +281,7 @@ PHP);
     $I->assertArrayNotHasKey(ProjectConfig::class, $providerTokens);
     $I->assertInstanceOf(FrameworkAwareService::class, $service);
     $I->assertSame(Request::resolveCurrent(), $service->request);
-    $I->assertSame(Response::current(), $service->response);
+    $I->assertSame(Response::resolveCurrent(), $service->response);
     $I->assertInstanceOf(ProjectConfig::class, $service->projectConfig);
     $I->assertSame(Session::getInstance(), $service->session);
   }
@@ -376,7 +376,7 @@ PHP);
 
     $secondService = $injector->resolve(FrameworkAwareService::class);
     $currentRequest = Request::resolveCurrent();
-    $currentResponse = Response::current();
+    $currentResponse = Response::resolveCurrent();
 
     $I->assertNotSame($firstService, $secondService);
     $I->assertNotSame($firstService->request, $secondService->request);
@@ -395,7 +395,7 @@ PHP);
     $I->assertInstanceOf(App::class, $app);
     $I->assertInstanceOf(FrameworkAwareContractsService::class, $service);
     $I->assertSame(Request::resolveCurrent(), $service->request);
-    $I->assertSame(Response::current(), $service->response);
+    $I->assertSame(Response::resolveCurrent(), $service->response);
     $I->assertSame($service->request, RuntimeContext::get(RequestInterface::class));
     $I->assertSame($service->response, RuntimeContext::get(ResponseInterface::class));
     $I->assertInstanceOf(ResponseEmitterInterface::class, $service->emitter);

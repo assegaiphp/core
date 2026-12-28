@@ -22,7 +22,7 @@ final class ExceptionFilterMetadata
    * @param ReflectionClass<object>|ReflectionMethod $reflector
    * @return array<int, class-string<Throwable>>
    */
-  public static function exceptionTypes(ReflectionClass|ReflectionMethod $reflector): array
+  public static function getExceptionTypes(ReflectionClass|ReflectionMethod $reflector): array
   {
     $types = [];
 
@@ -37,6 +37,16 @@ final class ExceptionFilterMetadata
     }
 
     return array_values(array_unique($types));
+  }
+
+  /**
+   * @deprecated Use getExceptionTypes() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param ReflectionClass<object>|ReflectionMethod $reflector
+   * @return array<int, class-string<Throwable>>
+   */
+  public static function exceptionTypes(ReflectionClass|ReflectionMethod $reflector): array
+  {
+    return self::getExceptionTypes($reflector);
   }
 
   /**

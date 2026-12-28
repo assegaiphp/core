@@ -16,7 +16,7 @@ class InterceptorException extends HttpException
   {
     if (!$status)
     {
-      $status = $isRequestError ? HttpStatus::BadRequest() : HttpStatus::InternalServerError();
+      $status = $isRequestError ? HttpStatus::createBadRequest() : HttpStatus::createInternalServerError();
     }
 
     if (empty($message))

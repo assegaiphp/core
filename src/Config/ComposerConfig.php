@@ -18,7 +18,7 @@ class ComposerConfig extends AbstractConfig
 {
   public function __construct(?ApplicationPaths $paths = null)
   {
-    parent::__construct($paths ?? Paths::application());
+    parent::__construct($paths ?? Paths::resolveApplicationPaths());
   }
 
   /**

@@ -310,7 +310,7 @@ class ApiDocsCest
   {
     $response = Response::getInstance();
     $response->reset();
-    $response->jsonRaw([
+    $response->setRawJsonBody([
       'openapi' => '3.1.0',
       'info' => ['title' => 'Test API', 'version' => '0.1.0'],
       'paths' => [],
@@ -344,7 +344,7 @@ class ApiDocsCest
       }
     };
 
-    $responder = Responder::current();
+    $responder = Responder::resolveCurrent();
     $responder->setEmitter($capturingEmitter);
 
     $responderProperty = new ReflectionProperty($app, 'responder');
@@ -398,7 +398,7 @@ class ApiDocsCest
         ];
       }
     };
-    $responder = Responder::current();
+    $responder = Responder::resolveCurrent();
     $responder->setEmitter($capturingEmitter);
     $responderProperty = new ReflectionProperty($app, 'responder');
     $responderProperty->setValue($app, $responder);
@@ -412,9 +412,9 @@ class ApiDocsCest
     $consumer->apply(
       static function (Request $request, Response $response, callable $next): void {
         $response->setStatus(403);
-        $response->jsonRaw(['error' => 'forbidden']);
+        $response->setRawJsonBody(['error' => 'forbidden']);
       }
-    )->forRoutes('openapi.json');
+    )->applyToRoutes('openapi.json');
 
     $routerProperty = new ReflectionProperty($app, 'router');
     $routerProperty->getValue($app)->setMiddlewareConsumer($consumer);

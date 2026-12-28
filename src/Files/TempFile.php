@@ -81,10 +81,10 @@ class TempFile
   }
 
   /**
-   * @param array $array
-   * @return static
+   * * @return static
+   * @param array<string, mixed> $array
    */
-  public static function fromArray(array $array): self
+  public static function createFromArray(array $array): self
   {
     return new self(
       name: $array['name'] ?? '',
@@ -94,6 +94,15 @@ class TempFile
       error: $array['error'] ?? 0,
       size: $array['size'] ?? 0,
     );
+  }
+
+  /**
+   * @deprecated Use createFromArray() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param array<string, mixed> $array
+   */
+  public static function fromArray(array $array): self
+  {
+    return static::createFromArray($array);
   }
 
   /**

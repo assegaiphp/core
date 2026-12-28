@@ -91,7 +91,7 @@ class Responder implements ResponderInterface
    *
    * @return Responder
    */
-  public static function current(): Responder
+  public static function resolveCurrent(): Responder
   {
     $responder = RuntimeContext::get(self::class);
 
@@ -113,6 +113,12 @@ class Responder implements ResponderInterface
     }
 
     return self::getInstance();
+  }
+
+  /** @deprecated Use resolveCurrent() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function current(): Responder
+  {
+    return self::resolveCurrent();
   }
 
   /**
@@ -201,13 +207,13 @@ HTML, $response);
 
     $this->context =
       ResponderFactory::createResponder(
-        ResponderType::fromResponse($response),
+        ResponderType::resolveFromResponse($response),
         [
           'viewEngine' => $this->viewEngine,
           'templateEngine' => $this->templateEngine,
           'emitter' => $this->emitter,
           'request' => $this->getRequest(),
-          'response' => Response::current(),
+          'response' => Response::resolveCurrent(),
           'responder' => $this,
         ]
       );
@@ -227,7 +233,7 @@ HTML, $response);
       return;
     }
 
-    $codeObject = is_int($code) ? HttpStatus::fromInt($code) : $code;
-    Response::current()->setStatus($codeObject);
+    $codeObject = is_int($code) ? HttpStatus::createFromCode($code) : $code;
+    Response::resolveCurrent()->setStatus($codeObject);
   }
 }

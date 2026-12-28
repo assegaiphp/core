@@ -92,7 +92,7 @@ class JsonResponder implements ResponderInterface
     }
 
     if (is_object($response) || is_array($response)) {
-      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::current();
+      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::resolveCurrent();
       $emissionResponse->setContentType(\Assegai\Core\Enumerations\Http\ContentType::JSON);
       $this->emitter->emit(
         (string)new ApiResponse(json_encode($response, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)),

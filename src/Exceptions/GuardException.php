@@ -12,7 +12,7 @@ class GuardException extends HttpException
   {
     if (!$status)
     {
-      $status = HttpStatus::BadRequest();
+      $status = HttpStatus::createBadRequest();
     }
 
     parent::__construct(message: $message, status: $status);

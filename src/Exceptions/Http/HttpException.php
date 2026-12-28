@@ -46,8 +46,8 @@ class HttpException extends Exception
 
   protected final function setStatus(?HttpStatusCode $status): void
   {
-    $this->status = $status ?? HttpStatus::InternalServerError();
+    $this->status = $status ?? HttpStatus::createInternalServerError();
 
-    Responder::current()->setResponseCode($this->status);
+    Responder::resolveCurrent()->setResponseCode($this->status);
   }
 }

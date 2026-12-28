@@ -62,7 +62,7 @@ final readonly class LoginRedirectFilterOptions
    *
    * @param array<string, mixed>|null $authenticationConfig
    */
-  public static function fromConfig(?array $authenticationConfig = null): self
+  public static function createFromConfig(?array $authenticationConfig = null): self
   {
     $authenticationConfig ??= Config::get('authentication');
     $config = is_array($authenticationConfig['loginRedirect'] ?? null)
@@ -106,9 +106,18 @@ final readonly class LoginRedirectFilterOptions
   }
 
   /**
+   * @deprecated Use createFromConfig() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param array<string, mixed>|null $authenticationConfig
+   */
+  public static function fromConfig(?array $authenticationConfig = null): self
+  {
+    return static::createFromConfig($authenticationConfig);
+  }
+
+  /**
    * @return array<int, string>
    */
-  public function effectiveExcludedPaths(): array
+  public function getEffectiveExcludedPaths(): array
   {
     $loginPath = parse_url($this->loginUrl, PHP_URL_PATH);
     $paths = $this->excludedPaths;
@@ -118,5 +127,14 @@ final readonly class LoginRedirectFilterOptions
     }
 
     return array_values(array_unique($paths));
+  }
+
+  /**
+   * @deprecated Use getEffectiveExcludedPaths() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @return list<string>
+   */
+  public function effectiveExcludedPaths(): array
+  {
+    return $this->getEffectiveExcludedPaths();
   }
 }

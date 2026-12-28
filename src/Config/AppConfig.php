@@ -23,7 +23,7 @@ class AppConfig extends AbstractConfig
 
   public function __construct(?string $workingDirectory = null, ?ApplicationPaths $paths = null)
   {
-    $paths ??= $workingDirectory === null ? Paths::application() : null;
+    $paths ??= $workingDirectory === null ? Paths::resolveApplicationPaths() : null;
     $workingDirectory ??= $paths?->applicationRoot;
     $workingDirectory ??= Paths::getWorkingDirectory();
     $this->workingDirectory = realpath($workingDirectory) ?: $workingDirectory;
@@ -45,13 +45,19 @@ class AppConfig extends AbstractConfig
    * Returns a detached view of the active application's request configuration.
    * This never loads fragments or falls back to another application's globals.
    */
-  public static function current(): self
+  public static function resolveCurrent(): self
   {
     $config = RuntimeContext::get(self::class);
     if (!$config instanceof self) {
       throw new LogicException('Application configuration is only available inside an App request scope.');
     }
     return clone $config;
+  }
+
+  /** @deprecated Use resolveCurrent() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function current(): self
+  {
+    return self::resolveCurrent();
   }
 
   /**
@@ -61,7 +67,7 @@ class AppConfig extends AbstractConfig
   {
     $this->config = ApplicationConfigLoader::load(
       $this->getWorkingDirectory(),
-      Config::environment() === EnvironmentType::PRODUCTION,
+      Config::getEnvironment() === EnvironmentType::PRODUCTION,
       $this->applicationPaths,
     );
   }
@@ -73,12 +79,12 @@ class AppConfig extends AbstractConfig
   {
     if ($this->applicationPaths !== null) {
       foreach (['default.php', 'local.php', 'dev.php', 'secure.php'] as $filename) {
-        $path = $this->applicationPaths->configurationFile($filename);
+        $path = $this->applicationPaths->resolveConfigurationFile($filename);
         if (is_file($path)) {
           return $path;
         }
       }
-      return $this->applicationPaths->configurationFile('default.php');
+      return $this->applicationPaths->resolveConfigurationFile('default.php');
     }
     $configDirectory = Path::join($this->getWorkingDirectory(), 'config');
     $possibleConfigFilenames = ['default.php', 'local.php', 'dev.php', 'secure.php'];

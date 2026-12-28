@@ -50,13 +50,22 @@ final readonly class ReloadSnapshot
   }
 
   /** @param array<string, mixed> $data */
-  public static function fromArray(array $data): self
+  public static function createFromArray(array $data): self
   {
     if (count($data) !== 2 || !isset($data['version'], $data['bundles'])
       || !is_string($data['version']) || !is_array($data['bundles'])) {
       throw new InvalidArgumentException('A development snapshot requires only version and bundles.');
     }
     return new self($data['version'], $data['bundles']);
+  }
+
+  /**
+   * @deprecated Use createFromArray() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @param array<string, mixed> $data
+   */
+  public static function fromArray(array $data): self
+  {
+    return static::createFromArray($data);
   }
 
   /** @return array{version: string, bundles: array<string, array{url: string, sha256: string}>} */
@@ -66,17 +75,32 @@ final readonly class ReloadSnapshot
   }
 
   /** @return array{version: string, bundleSetId: string} */
-  public function identity(): array
+  public function getIdentity(): array
   {
     return ['version' => $this->version, 'bundleSetId' => $this->bundleSetId];
   }
 
-  public function bundleUrl(string $source): string
+  /**
+   * @deprecated Use getIdentity() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @return array{version: string, bundleSetId: string}
+   */
+  public function identity(): array
+  {
+    return $this->getIdentity();
+  }
+
+  public function resolveBundleUrl(string $source): string
   {
     return $this->bundles[$source]['url'] ?? $source;
   }
 
-  public function stylesheetUrl(string $scriptUrl): ?string
+  /** @deprecated Use resolveBundleUrl() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function bundleUrl(string $source): string
+  {
+    return $this->resolveBundleUrl($source);
+  }
+
+  public function resolveStylesheetUrl(string $scriptUrl): ?string
   {
     foreach ($this->bundles as $source => $bundle) {
       if ($bundle['url'] === $scriptUrl && str_ends_with($source, '.js')) {
@@ -86,7 +110,13 @@ final readonly class ReloadSnapshot
     return null;
   }
 
-  public function resourcePath(string $url): ?string
+  /** @deprecated Use resolveStylesheetUrl() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function stylesheetUrl(string $scriptUrl): ?string
+  {
+    return $this->resolveStylesheetUrl($scriptUrl);
+  }
+
+  public function resolveResourcePath(string $url): ?string
   {
     foreach ($this->bundles as $bundle) {
       if ($bundle['url'] === $url) {
@@ -96,12 +126,18 @@ final readonly class ReloadSnapshot
     return null;
   }
 
+  /** @deprecated Use resolveResourcePath() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function resourcePath(string $url): ?string
+  {
+    return $this->resolveResourcePath($url);
+  }
+
   public function acceptsAssetRequest(string $uri): bool
   {
-    $path = Request::pathFromUri($uri);
+    $path = Request::decodePathFromUri($uri);
     $query = parse_url($uri, PHP_URL_QUERY);
     foreach ($this->bundles as $bundle) {
-      if ($path === Request::pathFromUri($bundle['url'])) {
+      if ($path === Request::decodePathFromUri($bundle['url'])) {
         return $query === null || $query === 'v=' . $bundle['sha256'];
       }
     }

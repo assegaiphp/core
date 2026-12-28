@@ -561,7 +561,7 @@ use Assegai\Core\Http\Responses\Response;
 #[Get]
 public function ping(#[Res] Response $response): Response
 {
-  return $response->plainText('pong');
+  return $response->setPlainTextBody('pong');
 }
 ```
 

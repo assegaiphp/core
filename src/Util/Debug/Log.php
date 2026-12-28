@@ -24,8 +24,8 @@ class Log
    */
   public static function init(): void
   {
-    $logFile = self::logFile();
-    $errorFile = self::errorFile();
+    $logFile = self::resolveLogFilename();
+    $errorFile = self::resolveErrorFilename();
     $logDir = dirname($logFile);
     $errorDir = dirname($errorFile);
     self::ensureDirectoryExists($logDir);
@@ -40,16 +40,16 @@ class Log
     }
   }
 
-  private static function logFile(): string
+  private static function resolveLogFilename(): string
   {
-    return Paths::application()?->hasExplicitStateDirectory
+    return Paths::resolveApplicationPaths()?->hasExplicitStateDirectory
       ? Paths::getLogDirectory() . '/assegai.log'
       : DEFAULT_LOG_FILE;
   }
 
-  private static function errorFile(): string
+  private static function resolveErrorFilename(): string
   {
-    return Paths::application()?->hasExplicitStateDirectory
+    return Paths::resolveApplicationPaths()?->hasExplicitStateDirectory
       ? Paths::getLogDirectory() . '/assegai.log'
       : DEFAULT_ERROR_LOG;
   }
@@ -118,7 +118,7 @@ class Log
 
   public static function sprint(string $tag, string $message, bool $outputHTML = false, Color $color = Color::BLUE): string
   {
-    $output = sprintf("<h3 style='color: %s'>%s: </h3><p>%s</p>\n" . PHP_EOL, $color->name(), $tag, $message);
+    $output = sprintf("<h3 style='color: %s'>%s: </h3><p>%s</p>\n" . PHP_EOL, $color->getName(), $tag, $message);
     return $outputHTML ? $output : strip_tags($output);
   }
 
@@ -138,7 +138,7 @@ class Log
     error_log(
       sprintf("%sD/%s:\n%s%s\n" . PHP_EOL, Color::BLUE->value, $tag, Color::RESET->value, $message),
       3,
-      self::logFile()
+      self::resolveLogFilename()
     );
   }
 
@@ -153,7 +153,7 @@ class Log
     error_log(
       sprintf("%sI/%s:\n%s%s\n" . PHP_EOL, Color::BLUE->value, $tag, Color::RESET->value, $message),
       3,
-      self::logFile()
+      self::resolveLogFilename()
     );
   }
 
@@ -168,7 +168,7 @@ class Log
     error_log(
       sprintf("%sW/%s:\n%s%s\n" . PHP_EOL, Color::BLUE->value, $tag, Color::RESET->value, $message),
       3,
-      self::logFile()
+      self::resolveLogFilename()
     );
   }
 
@@ -186,7 +186,7 @@ class Log
     error_log(
       sprintf("%sE/%s:\n%s%s\n" . PHP_EOL, Color::RED->value, $tag, Color::RESET->value, $message),
       $type,
-      $destination ?? self::errorFile(),
+      $destination ?? self::resolveErrorFilename(),
       $headers
     );
   }

@@ -21,12 +21,16 @@ interface ResponseInterface extends Stringable
 
   public function applyStatus(HttpStatusCode|int $status, int $priority = 30): void;
 
+  /** @deprecated Use Response::setJsonBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function json(array|stdClass|null $body = null): self;
 
+  /** @deprecated Use Response::setRawJsonBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function jsonRaw(string|array|object $body): self;
 
+  /** @deprecated Use Response::setHtmlBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function html(string $body): self;
 
+  /** @deprecated Use Response::setPlainTextBody() instead. Scheduled for removal in Assegai Core 0.13.0. */
   public function plainText(string $body): self;
 
   public function redirect(string $url, HttpStatusCode|int $status = 302): self;

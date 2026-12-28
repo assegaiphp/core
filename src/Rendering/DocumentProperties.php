@@ -113,7 +113,7 @@ class DocumentProperties
         public readonly string   $htmxLink = self::DEFAULT_HTMX_LINK . self::HTMX_VERSION,
   )
   {
-      $this->meta = is_array($meta) ? ViewMeta::fromArray($meta) : $meta;
+      $this->meta = is_array($meta) ? ViewMeta::createFromArray($meta) : $meta;
   }
 
     /**
@@ -122,7 +122,7 @@ class DocumentProperties
      *
      * @param array<string, mixed> $props
      */
-    public static function fromArray(array $props): static
+    public static function createFromArray(array $props): static
     {
         $documentConfig = static::getDocumentConfig();
 
@@ -141,6 +141,15 @@ class DocumentProperties
             favicon: static::resolveFavicon($documentConfig, $props),
             htmxLink: static::resolveHtmxLink($documentConfig, $props),
         );
+    }
+
+    /**
+     * @deprecated Use createFromArray() instead. Scheduled for removal in Assegai Core 0.13.0.
+     * @param array<string, mixed> $props
+     */
+    public static function fromArray(array $props): static
+    {
+        return static::createFromArray($props);
     }
 
     /**

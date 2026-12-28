@@ -114,19 +114,19 @@ final class DevelopmentReloadCest
     $I->assertNull($state->probe(100)['published']);
     $I->assertSame(hash('sha256', $this->root), $state->probe(100)['applicationRootId']);
     $I->assertDirectoryDoesNotExist("$this->state/reload");
-    $I->assertFalse($state->heartbeat(100));
+    $I->assertFalse($state->recordHeartbeat(100));
     $I->assertFileDoesNotExist($this->filename());
     $state->publishSuccess(100);
     $I->assertSame('selected-one', $state->probe(100)['published']['selectionIdentity']);
-    $I->assertTrue($state->heartbeat(110));
+    $I->assertTrue($state->recordHeartbeat(110));
     $I->assertNotNull($state->probe(139)['published']);
     $I->assertNull($state->probe(140)['published']);
     $I->assertNull($state->probe(109)['published']);
-    $I->assertFalse($state->heartbeat(140));
+    $I->assertFalse($state->recordHeartbeat(140));
     $state->publishSuccess(150);
     $I->assertTrue($state->deactivate(151));
     $I->assertNull($state->probe(151)['published']);
-    $I->assertFalse($state->heartbeat(152));
+    $I->assertFalse($state->recordHeartbeat(152));
     if (PHP_OS_FAMILY !== 'Windows') {
       $I->assertSame(0600, fileperms($this->filename()) & 0777);
     }
@@ -144,7 +144,7 @@ final class DevelopmentReloadCest
     $paths = new ReloadStatePaths($this->root, $runtime, $this->state);
     $state = new ReloadState($paths, $this->options());
     $state->publishSuccess(100);
-    $I->assertTrue($state->heartbeat(110));
+    $I->assertTrue($state->recordHeartbeat(110));
     $I->assertSame(hash('sha256', $runtime), $state->probe(110)['applicationRootId']);
     $I->expectThrowable(InvalidArgumentException::class,
       fn() => new ApplicationPaths($this->root, configurationDirectory: "$this->root/config"));
@@ -158,7 +158,7 @@ final class DevelopmentReloadCest
     $independent = new ReloadState(new ReloadStatePaths($this->root, $runtime, $this->state), $this->options());
     $I->assertTrue($independent->deactivate(111));
     $I->assertNull($independent->probe(111)['published']);
-    $I->assertFalse($independent->heartbeat(112));
+    $I->assertFalse($independent->recordHeartbeat(112));
   }
 
   public function stateOnlyPathsRequireCanonicalExistingLocalDirectories(UnitTester $I): void
@@ -183,10 +183,10 @@ final class DevelopmentReloadCest
     $foreign = new ReloadState($paths, new ReloadOptions('foreign', 'session_1234567890', 'instance_one_123456',
       'reload/state.json', $this->options()->initial));
     $I->assertNull($foreign->probe(101)['published']);
-    $I->expectThrowable(RuntimeException::class, fn() => $foreign->heartbeat(101));
+    $I->expectThrowable(RuntimeException::class, fn() => $foreign->recordHeartbeat(101));
     $I->expectThrowable(RuntimeException::class, fn() => $foreign->deactivate(101));
     $other = new ReloadState($paths, $this->options(instance: 'instance_two_123456'));
-    $I->assertFalse($other->heartbeat(101));
+    $I->assertFalse($other->recordHeartbeat(101));
     $I->assertFalse($other->deactivate(101));
     $I->assertSame($before, file_get_contents($this->filename()));
   }
@@ -227,7 +227,7 @@ final class DevelopmentReloadCest
     $before = file_get_contents($this->filename());
     $I->assertSame('selected-one', $first->probe(101)['selectionIdentity']);
     $I->assertNull($first->probe(101)['published']);
-    $I->assertFalse($first->heartbeat(102));
+    $I->assertFalse($first->recordHeartbeat(102));
     $I->assertFalse($first->deactivate(102));
     $I->assertSame($before, file_get_contents($this->filename()));
     $I->assertNotNull($second->probe(102)['published']);
@@ -327,7 +327,7 @@ final class DevelopmentReloadCest
     $app = $this->app(paths: $paths)->enableDevelopmentReload($options);
     (new \ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
     $tags = WebComponentSupport::renderRuntimeTags();
-    $I->assertStringContainsString($options->initial->bundleUrl('/js/assegai-components.min.js'), $tags);
+    $I->assertStringContainsString($options->initial->resolveBundleUrl('/js/assegai-components.min.js'), $tags);
     $I->assertStringContainsString('<link rel="stylesheet"', $tags);
     $I->assertStringContainsString('"selectionIdentity":"selected-one"', $tags);
   }
@@ -365,9 +365,9 @@ final class DevelopmentReloadCest
     $bundles = $this->bundles();
     $snapshot = new ReloadSnapshot('one', $bundles);
     $I->assertSame($snapshot->bundleSetId, (new ReloadSnapshot('two', array_reverse($bundles, true)))->bundleSetId);
-    $script = $snapshot->bundleUrl('/js/assegai-components.min.js');
-    $I->assertSame($bundles['/js/assegai-components.min.css']['url'], $snapshot->stylesheetUrl($script));
-    $I->assertNull((new ReloadSnapshot('one', array_slice($bundles, 0, 1, true)))->stylesheetUrl($script));
+    $script = $snapshot->resolveBundleUrl('/js/assegai-components.min.js');
+    $I->assertSame($bundles['/js/assegai-components.min.css']['url'], $snapshot->resolveStylesheetUrl($script));
+    $I->assertNull((new ReloadSnapshot('one', array_slice($bundles, 0, 1, true)))->resolveStylesheetUrl($script));
     $I->assertTrue($snapshot->acceptsAssetRequest($script));
     $I->assertTrue($snapshot->acceptsAssetRequest('/js/assegai-components.min.js'));
     $I->assertFalse($snapshot->acceptsAssetRequest('/js/assegai-components.min.js?v=old'));
@@ -420,7 +420,7 @@ final class DevelopmentReloadCest
     $options = $this->options();
     $app = $this->app()->enableDevelopmentReload($options);
     $I->assertSame('/alive', $this->request($app, '/%61live?path=wrong')->body);
-    $asset = $this->request($app, str_replace('/js/', '/%6as/', $options->initial->bundleUrl('/js/assegai-components.min.js')));
+    $asset = $this->request($app, str_replace('/js/', '/%6as/', $options->initial->resolveBundleUrl('/js/assegai-components.min.js')));
     $I->assertSame('export {};', $asset->body);
     $I->assertSame('no-store', $asset->response->getHeader('Cache-Control'));
     $I->assertSame('nosniff', $asset->response->getHeader('X-Content-Type-Options'));
@@ -438,7 +438,7 @@ final class DevelopmentReloadCest
     $app = $this->app()->enableDevelopmentReload($options);
     (new \ReflectionMethod($app, 'refreshRequestScope'))->invoke($app);
     $tags = WebComponentSupport::renderRuntimeTags();
-    $I->assertStringContainsString($options->initial->bundleUrl('/js/assegai-components.min.js'), $tags);
+    $I->assertStringContainsString($options->initial->resolveBundleUrl('/js/assegai-components.min.js'), $tags);
     $I->assertStringContainsString('<link rel="stylesheet"', $tags);
     $I->assertStringContainsString('"selectionIdentity":"selected-one"', $tags);
     $I->assertStringContainsString('"bundleSetId":"' . $options->initial->bundleSetId . '"', $tags);

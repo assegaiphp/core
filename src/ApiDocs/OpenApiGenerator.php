@@ -443,7 +443,7 @@ class OpenApiGenerator
     /** @var array<string, mixed> $responses */
     $responses = [];
     $responses[(string) $statusCode] = [
-      'description' => $this->statusDescription($statusCode),
+      'description' => $this->getStatusDescription($statusCode),
     ];
 
     if ($responseContent !== null) {
@@ -484,7 +484,7 @@ class OpenApiGenerator
       return null;
     }
 
-    $frameworkResponseContent = $this->frameworkResponseContent($returnType);
+    $frameworkResponseContent = $this->resolveFrameworkResponseContent($returnType);
 
     if ($frameworkResponseContent !== null || $this->isOpaqueFrameworkResponseType($returnType)) {
       return $frameworkResponseContent;
@@ -496,7 +496,7 @@ class OpenApiGenerator
       return null;
     }
 
-    $contentType = $this->schemaLooksJson($schema) ? 'application/json' : 'text/plain';
+    $contentType = $this->isJsonSchema($schema) ? 'application/json' : 'text/plain';
 
     return [
       $contentType => [
@@ -509,9 +509,9 @@ class OpenApiGenerator
   /**
    * @return array<string, mixed>|null
    */
-  private function frameworkResponseContent(ReflectionType $type): ?array
+  private function resolveFrameworkResponseContent(ReflectionType $type): ?array
   {
-    $namedTypes = $this->namedTypesFrom($type);
+    $namedTypes = $this->extractNamedTypes($type);
 
     foreach ($namedTypes as $namedType) {
       if ($namedType->isBuiltin()) {
@@ -541,7 +541,7 @@ class OpenApiGenerator
 
   private function isOpaqueFrameworkResponseType(ReflectionType $type): bool
   {
-    foreach ($this->namedTypesFrom($type) as $namedType) {
+    foreach ($this->extractNamedTypes($type) as $namedType) {
       if ($namedType->isBuiltin()) {
         continue;
       }
@@ -569,7 +569,7 @@ class OpenApiGenerator
   /**
    * @return array<int, ReflectionNamedType>
    */
-  private function namedTypesFrom(ReflectionType $type): array
+  private function extractNamedTypes(ReflectionType $type): array
   {
     if ($type instanceof ReflectionNamedType) {
       return [$type];
@@ -588,7 +588,7 @@ class OpenApiGenerator
   /**
    * @param array<string, mixed> $schema
    */
-  private function schemaLooksJson(array $schema): bool
+  private function isJsonSchema(array $schema): bool
   {
     if (isset($schema['$ref'])) {
       return true;
@@ -627,7 +627,7 @@ class OpenApiGenerator
   private function buildDefaultServers(): array
   {
     $scheme = $this->request->getProtocol() ?: 'http';
-    $host = $this->request->header('Host');
+    $host = $this->request->getHeader('Host');
 
     if ($host === '') {
       $host = $this->request->getHostName() ?: 'localhost';
@@ -1075,7 +1075,7 @@ class OpenApiGenerator
    */
   private function registerComponentSchema(string $className, bool $nullable = false): array
   {
-    $componentName = $this->componentNameFor($className);
+    $componentName = $this->getComponentName($className);
 
     if (!isset($this->componentSchemas[$componentName])) {
       $this->componentSchemas[$componentName] = [
@@ -1437,7 +1437,7 @@ class OpenApiGenerator
     return $defaultStatus;
   }
 
-  private function statusDescription(int $statusCode): string
+  private function getStatusDescription(int $statusCode): string
   {
     return match ($statusCode) {
       200 => 'Successful response.',
@@ -1644,7 +1644,7 @@ class OpenApiGenerator
   /**
    * @param class-string $className
    */
-  private function componentNameFor(string $className): string
+  private function getComponentName(string $className): string
   {
     if (isset($this->componentNames[$className])) {
       return $this->componentNames[$className];

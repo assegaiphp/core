@@ -30,7 +30,7 @@ final class RuntimeRequestContext
    *
    * @return self
    */
-  public static function fromGlobals(): self
+  public static function createFromGlobals(): self
   {
     return new self(
       server: $_SERVER,
@@ -40,5 +40,11 @@ final class RuntimeRequestContext
       files: $_FILES,
       rawBody: file_get_contents('php://input') ?: null,
     );
+  }
+
+  /** @deprecated Use createFromGlobals() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function fromGlobals(): self
+  {
+    return static::createFromGlobals();
   }
 }

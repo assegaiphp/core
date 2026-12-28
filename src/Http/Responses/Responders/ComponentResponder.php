@@ -61,7 +61,7 @@ class ComponentResponder implements ResponderInterface
 
     if ($this->isComponent($response)) {
       /** @var ComponentInterface $response */
-      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::current();
+      $emissionResponse = $this->response ?? \Assegai\Core\Http\Responses\Response::resolveCurrent();
       $emissionResponse->setContentType(ContentType::HTML);
       $this->emitter->emit(
         $this->templateEngine

@@ -40,9 +40,17 @@ class Set implements ICollectable
 
     unset($this->array[$index]);
 
+    return $this->getSize();
+  }
+
+  public function getSize(): int
+  {
     return $this->size();
   }
 
+  /**
+   * @deprecated Use getSize() instead. Scheduled for removal in Assegai Core 0.13.0.
+   */
   public function size(): int
   {
     return count($this->array);

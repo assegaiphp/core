@@ -17,7 +17,7 @@ trait EmitsErrorResponses
 {
   protected function emitErrorResponse(string $body, ContentType $contentType, int $statusCode): void
   {
-    $response = Response::current();
+    $response = Response::resolveCurrent();
     $response->reset();
     $response->setStatus($statusCode);
     $response->setContentType($contentType);
@@ -38,8 +38,8 @@ trait EmitsErrorResponses
   {
     $request = $this->resolveActiveRequest();
 
-    $accept = strtolower($request->header('Accept'));
-    $contentType = strtolower($request->header('Content-Type'));
+    $accept = strtolower(Request::readHeaderFrom($request, 'Accept'));
+    $contentType = strtolower(Request::readHeaderFrom($request, 'Content-Type'));
 
     return $request->getMethod() === RequestMethod::GET
       && !str_contains($accept, 'application/json')
@@ -66,8 +66,14 @@ trait EmitsErrorResponses
     return Request::resolveCurrent();
   }
 
+  protected function getStatusName(int $statusCode): string
+  {
+    return HttpStatus::createFromCode($statusCode)->name;
+  }
+
+  /** @deprecated Use getStatusName() instead. Scheduled for removal in Assegai Core 0.13.0. */
   protected function statusName(int $statusCode): string
   {
-    return HttpStatus::fromInt($statusCode)->name;
+    return $this->getStatusName($statusCode);
   }
 }

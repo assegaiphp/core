@@ -26,7 +26,7 @@ final class Paths
    */
   public static function getConfigDirectory(): string
   {
-    return self::application()?->configurationDirectory ?? self::getWorkingDirectory() . '/config';
+    return self::resolveApplicationPaths()?->configurationDirectory ?? self::getWorkingDirectory() . '/config';
   }
 
   /**
@@ -36,7 +36,7 @@ final class Paths
    */
   public static function getWorkingDirectory(): string
   {
-    if ($paths = self::application()) {
+    if ($paths = self::resolveApplicationPaths()) {
       return $paths->applicationRoot;
     }
     return self::getDefaultWorkingDirectory();
@@ -54,14 +54,20 @@ final class Paths
     return getcwd() ?: '';
   }
 
-  public static function application(): ?ApplicationPaths
+  public static function resolveApplicationPaths(): ?ApplicationPaths
   {
     return RuntimeContext::get(ApplicationPaths::class);
   }
 
+  /** @deprecated Use resolveApplicationPaths() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function application(): ?ApplicationPaths
+  {
+    return self::resolveApplicationPaths();
+  }
+
   public static function getStateDirectory(): string
   {
-    return self::application()?->stateDirectory ?? (getcwd() ?: '.');
+    return self::resolveApplicationPaths()?->stateDirectory ?? (getcwd() ?: '.');
   }
 
   public static function getLogDirectory(): string
@@ -81,7 +87,7 @@ final class Paths
 
   public static function getUploadDirectory(): string
   {
-    return self::application()?->hasExplicitStateDirectory
+    return self::resolveApplicationPaths()?->hasExplicitStateDirectory
       ? self::getStateDirectory() . '/uploads'
       : DEFAULT_STORAGE_PATH;
   }
@@ -93,7 +99,7 @@ final class Paths
    */
   public static function getLangDirectory(): string
   {
-    return (self::application()?->runtimeRoot ?? self::getWorkingDirectory()) . '/lang';
+    return (self::resolveApplicationPaths()?->runtimeRoot ?? self::getWorkingDirectory()) . '/lang';
   }
 
   /**
@@ -109,7 +115,7 @@ final class Paths
   /** Active applications own source selection; standalone callers can retain their existing root. */
   public static function getSourceDirectory(?string $standaloneDirectory = null): string
   {
-    return self::application()?->sourceDirectory
+    return self::resolveApplicationPaths()?->sourceDirectory
       ?? ProjectConfig::resolveSourceDirectory($standaloneDirectory ?? self::getWorkingDirectory());
   }
 
@@ -146,7 +152,7 @@ final class Paths
       $filename = parse_url($filename, PHP_URL_PATH) ?: $filename;
     }
 
-    return self::join(self::application()?->runtimeRoot ?? self::getWorkingDirectory(), 'public', $filename ?? '');
+    return self::join(self::resolveApplicationPaths()?->runtimeRoot ?? self::getWorkingDirectory(), 'public', $filename ?? '');
   }
 
   /**

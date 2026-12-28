@@ -32,7 +32,7 @@ class CorsCest
     });
 
     $I->expectThrowable(InvalidArgumentException::class, static function (): void {
-      CorsOptions::from(['origin' => true, 'credentials' => true]);
+      CorsOptions::createFromOptions(['origin' => true, 'credentials' => true]);
     });
   }
 

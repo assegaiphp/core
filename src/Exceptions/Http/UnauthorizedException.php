@@ -10,6 +10,6 @@ class UnauthorizedException extends HttpException
   public function __construct(array|string|stdClass $message = '')
   {
     parent::__construct($message);
-    $this->setStatus(HttpStatus::Unauthorized());
+    $this->setStatus(HttpStatus::createUnauthorized());
   }
 }

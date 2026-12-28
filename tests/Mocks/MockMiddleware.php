@@ -138,15 +138,15 @@ class MiddlewareFeatureModule implements AssegaiModuleInterface
     $consumer
       ->apply(FirstTraceMiddleware::class, SecondTraceMiddleware::class)
       ->exclude(new Route('/middleware/:id<int>', RequestMethod::GET))
-      ->forRoutes(MiddlewareTestController::class);
+      ->applyToRoutes(MiddlewareTestController::class);
 
     $consumer
       ->apply(PostOnlyMiddleware::class)
-      ->forRoutes(new Route('/middleware', RequestMethod::POST));
+      ->applyToRoutes(new Route('/middleware', RequestMethod::POST));
 
     $consumer
       ->apply(LegacyRouteMiddleware::class)
-      ->forRoutes(new Route('/middleware/legacy/:tenant-id', RequestMethod::GET));
+      ->applyToRoutes(new Route('/middleware/legacy/:tenant-id', RequestMethod::GET));
   }
 }
 
@@ -159,7 +159,7 @@ class MiddlewareShortCircuitModule implements AssegaiModuleInterface
   {
     $consumer
       ->apply(StopRequestMiddleware::class)
-      ->forRoutes(MiddlewareShortCircuitController::class);
+      ->applyToRoutes(MiddlewareShortCircuitController::class);
   }
 }
 
@@ -210,7 +210,7 @@ class SharedMiddlewareFeatureModule implements AssegaiModuleInterface
   {
     $consumer
       ->apply(FirstTraceMiddleware::class)
-      ->forRoutes(SharedMiddlewareController::class);
+      ->applyToRoutes(SharedMiddlewareController::class);
   }
 }
 

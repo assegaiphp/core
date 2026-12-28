@@ -74,6 +74,67 @@ Examples:
 
 Compatibility shims should not live forever, but they are valuable during milestone transitions.
 
+## Core method names
+
+Use the replacement methods when updating your application. The legacy names
+keep their existing behavior through Core 0.12.x and are scheduled for removal
+in Core 0.13.0. Update call sites by hand.
+
+Apps with custom implementations of Core interfaces can keep their existing
+method signatures during the compatibility window. Add the replacement methods
+before moving those implementations to Core 0.13.0.
+
+| Existing method | Replacement |
+| --- | --- |
+| `ApplicationPaths::configurationFile()` | `resolveConfigurationFile()` |
+| `DynamicModule::forRoot()` | `createForRoot()` |
+| `DynamicModule::forFeature()` | `createForFeature()` |
+| `AppConfig::current()` | `resolveCurrent()` |
+| `Config::database()` | `getDatabaseConfig()` |
+| `Config::environment()` | `getEnvironment()` |
+| `Config::environmentValue()` | `getEnvironmentValue()` |
+| `MiddlewareConsumer::forRoutes()` | `applyToRoutes()` |
+| `ReloadSnapshot::fromArray()` | `createFromArray()` |
+| `ReloadSnapshot::identity()` | `getIdentity()` |
+| `ReloadSnapshot::bundleUrl()` | `resolveBundleUrl()` |
+| `ReloadSnapshot::stylesheetUrl()` | `resolveStylesheetUrl()` |
+| `ReloadSnapshot::resourcePath()` | `resolveResourcePath()` |
+| `ReloadState::heartbeat()` | `recordHeartbeat()` |
+| `ExceptionFilterMetadata::exceptionTypes()` | `getExceptionTypes()` |
+| `LoginRedirectFilterOptions::fromConfig()` | `createFromConfig()` |
+| `LoginRedirectFilterOptions::effectiveExcludedPaths()` | `getEffectiveExcludedPaths()` |
+| `TempFile::fromArray()` | `createFromArray()` |
+| `CorsOptions::from()` | `createFromOptions()` |
+| `HttpStatus::fromInt()` | `createFromCode()` |
+| `HttpStatus::Custom()` | `createCustom()` |
+| `Request::current()` | `Request::resolveCurrent()` |
+| `Request::fresh()` | `isFresh()` |
+| `Request::allHeaders()` | `getHeaders()` |
+| `Request::pathFromUri()` | `decodePathFromUri()` |
+| `Request::path()` | `getUri()` for the original URI or `getPath()` for the decoded path |
+| `Request::accessToken()` | `getAccessToken()` |
+| `Request::header()` | `getHeader()` |
+| `RuntimeRequestContext::fromGlobals()` | `createFromGlobals()` |
+| `ResponderType::fromResponse()` | `resolveFromResponse()` |
+| `FileByteRange::lastByte()` | `getLastByte()` |
+| `Responder::current()` | `resolveCurrent()` |
+| `Response::current()` | `resolveCurrent()` |
+| `Response::json()` | `setJsonBody()` |
+| `Response::jsonRaw()` | `setRawJsonBody()` |
+| `Response::html()` | `setHtmlBody()` |
+| `Response::plainText()` | `setPlainTextBody()` |
+| `QueueFactory::connection()` | `getConnection()` |
+| `DocumentProperties::fromArray()` | `createFromArray()` |
+| `ViewMeta::fromArray()` | `createFromArray()` |
+| `ViewRenderer::view()` | `createView()` |
+| `Set::size()` | `getSize()` |
+| `BackgroundColor::name()` | `getName()` |
+| `Color::name()` | `getName()` |
+| `Paths::application()` | `resolveApplicationPaths()` |
+| `WebComponentReload::groupForEndpoint()` | `resolveGroupForEndpoint()` |
+| `WebComponentReload::stateFilename()` | `resolveStateFilename()` |
+| `HttpStatus::OK()` and other named status factories | `createOk()` and the matching `create…()` factories |
+
 ## What must be documented every time behavior shifts
 
 When we change the preferred way to wire or use part of the framework, we should answer:

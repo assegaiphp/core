@@ -20,7 +20,7 @@ final class QueueFactory
    *
    * @return QueueInterface<object>
    */
-  public function connection(string $path): QueueInterface
+  public function getConnection(string $path): QueueInterface
   {
     $path = trim($path);
 
@@ -52,5 +52,14 @@ final class QueueFactory
     }
 
     return $this->connections[$path] = $driverClass::create($queueConfig);
+  }
+
+  /**
+   * @deprecated Use getConnection() instead. Scheduled for removal in Assegai Core 0.13.0.
+   * @return QueueInterface<object>
+   */
+  public function connection(string $path): QueueInterface
+  {
+    return $this->getConnection($path);
   }
 }

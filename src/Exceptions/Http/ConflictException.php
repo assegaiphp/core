@@ -10,6 +10,6 @@ class ConflictException extends HttpException
   public function __construct(array|string|stdClass $message = '')
   {
     parent::__construct($message);
-    $this->setStatus(HttpStatus::Conflict());
+    $this->setStatus(HttpStatus::createConflict());
   }
 }

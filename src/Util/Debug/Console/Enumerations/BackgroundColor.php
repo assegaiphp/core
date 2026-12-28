@@ -30,7 +30,7 @@ enum BackgroundColor: string
   case DARK_CYAN = "\e[2;46m";
   case DARK_WHITE = "\e[2;47m";
 
-  public function name(): string
+  public function getName(): string
   {
     return match($this) {
       self::RESET => 'none',
@@ -59,5 +59,11 @@ enum BackgroundColor: string
       self::DARK_CYAN => 'dark cyan',
       self::DARK_WHITE => 'dark white'
     };
+  }
+
+  /** @deprecated Use getName() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public function name(): string
+  {
+    return $this->getName();
   }
 }

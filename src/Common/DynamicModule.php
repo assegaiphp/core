@@ -33,6 +33,16 @@ class DynamicModule implements IDynamicModule
    * @param DynamicModuleOptions|null $options
    * @return IDynamicModule
    */
+  public static function createForRoot(?DynamicModuleOptions $options = null): IDynamicModule
+  {
+    return static::forRoot($options);
+  }
+
+  /**
+   * @param DynamicModuleOptions|null $options
+   * @return IDynamicModule
+   * @deprecated Use createForRoot() instead. Scheduled for removal in Assegai Core 0.13.0.
+   */
   public static function forRoot(?DynamicModuleOptions $options = null): IDynamicModule
   {
     // TODO: Implement forRoot() method.
@@ -42,6 +52,16 @@ class DynamicModule implements IDynamicModule
   /**
    * @param DynamicModuleOptions|null $options
    * @return IDynamicModule
+   */
+  public static function createForFeature(?DynamicModuleOptions $options = null): IDynamicModule
+  {
+    return static::forFeature($options);
+  }
+
+  /**
+   * @param DynamicModuleOptions|null $options
+   * @return IDynamicModule
+   * @deprecated Use createForFeature() instead. Scheduled for removal in Assegai Core 0.13.0.
    */
   public static function forFeature(?DynamicModuleOptions $options = null): IDynamicModule
   {

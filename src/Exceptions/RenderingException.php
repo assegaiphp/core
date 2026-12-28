@@ -9,6 +9,6 @@ class RenderingException extends HttpException
 {
   public function __construct(string $message)
   {
-    parent::__construct($message, HttpStatus::InternalServerError());
+    parent::__construct($message, HttpStatus::createInternalServerError());
   }
 }

@@ -4,6 +4,7 @@ namespace Assegai\Core\Http\Cors;
 
 use Assegai\Core\Enumerations\Http\RequestMethod;
 use Assegai\Core\Http\Requests\Interfaces\RequestInterface;
+use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Closure;
 
@@ -19,8 +20,8 @@ final readonly class CorsProcessor
   public function isPreflightRequest(RequestInterface $request): bool
   {
     return $request->getMethod() === RequestMethod::OPTIONS
-      && trim($request->header('Origin')) !== ''
-      && trim($request->header('Access-Control-Request-Method')) !== '';
+      && trim(Request::readHeaderFrom($request, 'Origin')) !== ''
+      && trim(Request::readHeaderFrom($request, 'Access-Control-Request-Method')) !== '';
   }
 
   public function shouldShortCircuitPreflight(RequestInterface $request): bool
@@ -36,13 +37,13 @@ final readonly class CorsProcessor
       return;
     }
 
-    $requestOrigin = $this->normalizeIncomingOrigin($request->header('Origin'));
+    $requestOrigin = $this->normalizeIncomingOrigin(Request::readHeaderFrom($request, 'Origin'));
 
     if (is_null($requestOrigin)) {
       return;
     }
 
-    if ($this->originPolicyVariesByRequest()) {
+    if ($this->hasRequestDependentOriginPolicy()) {
       $this->appendVary($response, 'Origin');
     }
 
@@ -86,7 +87,7 @@ final readonly class CorsProcessor
   {
     $response->setHeader('Access-Control-Allow-Methods', implode(', ', $this->options->methods));
     $allowedHeaders = $this->options->allowedHeaders
-      ?? $this->normalizeRequestedHeaders($request->header('Access-Control-Request-Headers'));
+      ?? $this->normalizeRequestedHeaders(Request::readHeaderFrom($request, 'Access-Control-Request-Headers'));
 
     if ($allowedHeaders) {
       $response->setHeader('Access-Control-Allow-Headers', implode(', ', $allowedHeaders));
@@ -97,7 +98,7 @@ final readonly class CorsProcessor
     }
   }
 
-  private function originPolicyVariesByRequest(): bool
+  private function hasRequestDependentOriginPolicy(): bool
   {
     return $this->options->origin !== '*'
       && !(is_array($this->options->origin) && $this->options->origin === ['*']);

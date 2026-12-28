@@ -27,7 +27,7 @@ enum ResponderType
    * @param mixed $response The response to create the ResponderType from.
    * @return ResponderType|null The ResponderType or null if the response is not recognized.
    */
-  public static function fromResponse(mixed $response): ?ResponderType
+  public static function resolveFromResponse(mixed $response): ?ResponderType
   {
     if ($response instanceof Response) {
       $responseBody = $response->getBody();
@@ -77,6 +77,12 @@ enum ResponderType
     }
 
     return null;
+  }
+
+  /** @deprecated Use resolveFromResponse() instead. Scheduled for removal in Assegai Core 0.13.0. */
+  public static function fromResponse(mixed $response): ?ResponderType
+  {
+    return static::resolveFromResponse($response);
   }
 
   /**
