@@ -326,9 +326,9 @@ class TypeManager
       return false;
     }
 
-    // Keep in-range integer strings exact. PHP_INT_MAX may round up when converted to float.
+    // Integer strings stay exact. Floats at either limit can be rounded from out-of-range input.
     $number = $value + 0;
-    return is_int($number) || ($number >= PHP_INT_MIN && $number < -(float)PHP_INT_MIN);
+    return is_int($number) || ($number > PHP_INT_MIN && $number < -(float)PHP_INT_MIN);
   }
 
   /** @internal */

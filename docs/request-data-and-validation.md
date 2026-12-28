@@ -94,6 +94,10 @@ parameter's default applies. A nullable parameter without a default receives `nu
 A required field that is missing produces HTTP 400. An explicit JSON `null`
 is checked against the parameter type.
 
+For an integer at either end of PHP's range, send a JSON integer or its decimal
+digits as a string. A floating-point value at the limit can also represent a
+rounded overflow, so Core rejects it with HTTP 400.
+
 ## Apply a pipe to a bound request body
 
 Body pipes can be instances or class names. Each registration runs once.

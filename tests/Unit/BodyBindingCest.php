@@ -27,6 +27,8 @@ use Tests\Support\UnitTester;
 
 final class BodyBindingCest
 {
+  private const string BELOW_MINIMUM = PHP_INT_SIZE === 8 ? '-9223372036854775809' : '-2147483649';
+
   private Router $router;
   private BodyBindingController $controller;
   private Injector $injector;
@@ -95,6 +97,7 @@ final class BodyBindingCest
     $I->assertSame(PHP_INT_MAX, (new ParseIntPipe())->transform((string)PHP_INT_MAX));
     $I->assertSame(PHP_INT_MIN, (new ParseIntPipe())->transform((string)PHP_INT_MIN));
     $I->expectThrowable(BadRequestException::class, fn() => (new ParseIntPipe())->transform('1e100'));
+    $I->expectThrowable(BadRequestException::class, fn() => (new ParseIntPipe())->transform(self::BELOW_MINIMUM));
   }
 
   public function testMissingBodyKeyCannotBindTheBodyOrRouteValue(UnitTester $I): void
@@ -126,7 +129,7 @@ final class BodyBindingCest
   public function testInvalidNumbersFailBeforeDispatchAndValidNumericStringsStillBind(UnitTester $I): void
   {
     foreach (['/contacts/amount', '/contacts/quantity'] as $path) {
-      foreach (['not-a-number', '1e100', null] as $invalid) {
+      foreach (['not-a-number', '1e100', null, self::BELOW_MINIMUM, json_decode(self::BELOW_MINIMUM)] as $invalid) {
         $request = $this->createRequest($path, ['quantity' => $invalid]);
         try {
           $this->router->handleRequest($request, $this->controller);
@@ -136,7 +139,7 @@ final class BodyBindingCest
         }
       }
 
-      foreach (['002', '3e2', (string)PHP_INT_MAX] as $quantity) {
+      foreach (['002', '3e2', (string)PHP_INT_MAX, (string)PHP_INT_MIN, PHP_INT_MIN] as $quantity) {
         $request = $this->createRequest($path, ['quantity' => $quantity]);
         $response = $this->router->handleRequest($request, $this->controller);
         $I->assertSame([(int)$quantity], $response->getBody());
