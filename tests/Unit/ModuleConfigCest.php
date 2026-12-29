@@ -18,6 +18,7 @@ use Assegai\Core\ModuleManager;
 use Assegai\Core\Routing\Router;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Attribute;
+use ErrorException;
 use ReflectionParameter;
 use RuntimeException;
 use Tests\Support\UnitTester;
@@ -30,6 +31,25 @@ final class ModuleConfigCest
     $injector = Injector::createFresh();
     $modules = ModuleManager::createFresh($injector);
     Router::createFresh($injector, ControllerManager::createFresh($modules), $modules);
+  }
+
+  public function testProviderOwnerLookupHandlesUnregisteredDependencies(UnitTester $I): void
+  {
+    [$modules] = $this->buildGraph(ShopModule::class);
+
+    set_error_handler(static function (int $severity, string $message): never {
+      throw new ErrorException($message, 0, $severity);
+    }, E_DEPRECATED);
+
+    try {
+      $owner = $modules->getProviderOwnerModule(Injector::class);
+    } finally {
+      restore_error_handler();
+    }
+
+    $I->assertNull($owner);
+    $I->assertSame(ShopModule::class, $modules->getProviderOwnerModule(StoreService::class));
+    $I->assertSame(AdminConfigModule::class, $modules->getProviderOwnerModule(AdminService::class));
   }
 
   public function testProvidersReadTheirOwnModuleInEitherImportOrder(UnitTester $I): void

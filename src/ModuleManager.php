@@ -615,8 +615,7 @@ class ModuleManager implements SingletonInterface
    */
   public function getProviderOwnerModule(string $providerClass): ?string
   {
-    $owners = $this->providerModuleMap[$providerClass] ?? [];
-    return $owners[array_key_last($owners)] ?? null;
+    return array_last($this->providerModuleMap[$providerClass] ?? []);
   }
 
   /**
