@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "23f2a48b2fdfe5c24fb94f76addf5529",
+    "content-hash": "3e41f9732f2780e5e82427847fa3faaa",
     "packages": [
         {
             "name": "arubacao/tld-checker",
@@ -303,16 +303,16 @@
         },
         {
             "name": "assegaiphp/validation",
-            "version": "0.11.1",
+            "version": "0.11.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/assegaiphp/validation.git",
-                "reference": "932c72b43c15e8fed87207062373910d5e5d87a6"
+                "reference": "ca5cbd5e9c87b1b22c8b261f10d18ba5eb0e386f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/assegaiphp/validation/zipball/932c72b43c15e8fed87207062373910d5e5d87a6",
-                "reference": "932c72b43c15e8fed87207062373910d5e5d87a6",
+                "url": "https://api.github.com/repos/assegaiphp/validation/zipball/ca5cbd5e9c87b1b22c8b261f10d18ba5eb0e386f",
+                "reference": "ca5cbd5e9c87b1b22c8b261f10d18ba5eb0e386f",
                 "shasum": ""
             },
             "require": {
@@ -344,9 +344,9 @@
             "description": "Rule- and attribute-based validation for PHP values and AssegaiPHP DTOs.",
             "support": {
                 "issues": "https://github.com/assegaiphp/validation/issues",
-                "source": "https://github.com/assegaiphp/validation/tree/0.11.1"
+                "source": "https://github.com/assegaiphp/validation/tree/0.11.2"
             },
-            "time": "2026-12-27T21:48:37+00:00"
+            "time": "2026-12-29T09:27:00+00:00"
         },
         {
             "name": "atatusoft-ltd/plural",

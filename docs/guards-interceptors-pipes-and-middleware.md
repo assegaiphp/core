@@ -198,12 +198,6 @@ That gives you a clean way to apply one behavior consistently across many handle
 
 Pipes transform or validate request data before it reaches the service layer.
 
-This is where Assegai starts to feel especially Nest-like:
-
-- handlers stay small
-- DTOs stay meaningful
-- request cleanup happens at the edge
-
 The built-in pipe surface includes:
 
 - `ValidationPipe`
@@ -232,7 +226,9 @@ public function create(
 }
 ```
 
-At app level there is also a `useGlobalPipes(...)` API on `App`, though the clearest verified request-time pipe path in the current core is still decorator-bound handling such as `#[Body(pipes: ...)]`.
+Use `$app->useGlobalPipes(new ValidationPipe())` to validate DTOs across handlers.
+The trimming pipe above runs before the DTO is created. The global validation
+pipe then checks the trimmed values. See [Register a global pipe](./request-data-and-validation.md#register-a-global-pipe).
 
 ## Middleware
 

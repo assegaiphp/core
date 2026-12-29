@@ -2,8 +2,8 @@
 
 namespace Assegai\Core\Pipes;
 
-use Assegai\Core\Exceptions\Http\HttpException;
-use Assegai\Core\Interfaces\IPipeTransform;
+use Assegai\Core\Exceptions\Http\BadRequestException;
+use Assegai\Core\Interfaces\BoundValuePipeInterface;
 use Assegai\Validation\Validator;
 use ReflectionException;
 use stdClass;
@@ -12,12 +12,12 @@ use stdClass;
  * Provides a convenient approach to enforce validation rules for all incoming client payloads, where the specific
  * rules are declared with simple annotations in local class/DTO declarations in each module.
  */
-class ValidationPipe implements IPipeTransform
+class ValidationPipe implements BoundValuePipeInterface
 {
 
   /**
    * @inheritDoc
-   * @throws ReflectionException|HttpException
+   * @throws ReflectionException|BadRequestException
    */
   public function transform(mixed $value, array|stdClass|null $metaData = null): mixed
   {
@@ -26,11 +26,9 @@ class ValidationPipe implements IPipeTransform
       return $value;
     }
 
-    $isValidClass = Validator::validateClass($value);
-
-    if (!$isValidClass)
+    if (!Validator::validateClass($value))
     {
-      throw new HttpException("Value passed to Validation pipe is not a valid class");
+      throw new BadRequestException('Invalid request data.');
     }
 
     return $value;

@@ -8,16 +8,44 @@ use Tests\Support\UnitTester;
 class RequestQueryCest
 {
   protected ?RequestQuery $query = null;
+  private ?string $originalQueryString;
 
-  public function _before(UnitTester $I)
+  public function _before(): void
   {
+    $this->originalQueryString = $_SERVER['QUERY_STRING'] ?? null;
     $_SERVER['QUERY_STRING'] = 'foo=bar&baz=qux';
     $this->query = new RequestQuery();
   }
 
+  public function _after(): void
+  {
+    if ($this->originalQueryString === null) {
+      unset($_SERVER['QUERY_STRING']);
+    } else {
+      $_SERVER['QUERY_STRING'] = $this->originalQueryString;
+    }
+  }
+
+  public function testAnEmptyRequestDoesNotReadAnotherQuery(UnitTester $I): void
+  {
+    $query = new RequestQuery('', []);
+    $I->assertSame('', $query->raw);
+    $I->assertSame([], $query->toArray());
+  }
+
+  public function testParameterNamesCannotReplaceQueryMetadata(UnitTester $I): void
+  {
+    $raw = 'raw=param&props=second&0=zero';
+    $query = new RequestQuery($raw);
+    $I->assertSame($raw, $query->raw);
+    $I->assertSame('param', $query->get('raw'));
+    $I->assertSame('second', $query->get('props'));
+    $I->assertSame('zero', $query->get('0'));
+    $I->assertSame(['raw' => 'param', 'props' => 'second', 0 => 'zero'], $query->toArray());
+  }
+
   public function testTheGetMethod(UnitTester $I): void
   {
-    // TODO: Implement testTheGetMethod() method.
     $I->assertIsArray($this->query->get());
     $I->assertIsString($this->query->get('foo'));
     $I->assertEquals('bar', $this->query->get('foo'));

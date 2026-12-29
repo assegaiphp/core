@@ -36,7 +36,7 @@
         "vlucas/phpdotenv": "^5.8.1",
         "twig/twig": "^3.32.1",
         "ext-fileinfo": "*",
-        "assegaiphp/validation": "~0.11.1",
+        "assegaiphp/validation": "~0.11.2",
         "assegaiphp/util": "^0.10.0 || ~0.11.0",
         "assegaiphp/forms": "^0.10.0 || ~0.11.0",
         "filp/whoops": "^2.15",

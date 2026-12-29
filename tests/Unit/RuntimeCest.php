@@ -3,6 +3,10 @@
 namespace Tests\Runtime;
 
 use Assegai\Core\Attributes\Controller;
+use Assegai\Core\Attributes\HostParam;
+use Assegai\Core\Attributes\Http\Body;
+use Assegai\Core\Attributes\Http\Query;
+use Assegai\Core\Attributes\Param;
 use Assegai\Core\Attributes\Injectable;
 use Assegai\Core\Attributes\Http\Get;
 use Assegai\Core\Attributes\Http\Post;
@@ -90,7 +94,23 @@ class RuntimeProbeController
   }
 }
 
-#[Module(controllers: [RuntimeProbeController::class])]
+#[Controller(path: 'pipe-probe', host: ':tenant.example.com')]
+class PipeProbeController
+{
+  #[Post(':id/:slug')]
+  public function inspect(
+    #[HostParam('tenant')] string $host,
+    #[Param('id')] string $item,
+    string $slug,
+    #[Query('search')] string $term,
+    #[Body('label')] string $name,
+    RequestInterface $request,
+  ): Response {
+    return Response::resolveCurrent()->setRawJsonBody([$host, $item, $slug, $term, $name, $request->getPath()]);
+  }
+}
+
+#[Module(controllers: [RuntimeProbeController::class, PipeProbeController::class])]
 class RuntimeAwareAppModule implements AssegaiModuleInterface
 {
   public function configure(MiddlewareConsumer $consumer): void
@@ -205,6 +225,7 @@ use Assegai\Core\Http\Requests\RuntimeRequestContext;
 use Assegai\Core\Http\Responses\Emitters\OpenSwooleResponseEmitter;
 use Assegai\Core\Http\Responses\Interfaces\FileResponseEmitterInterface;
 use Assegai\Core\Interfaces\AppInterface;
+use Assegai\Core\Interfaces\IPipeTransform;
 use Assegai\Core\Interfaces\HttpRuntimeInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseEmitterInterface;
 use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
@@ -1346,6 +1367,51 @@ PHP);
     $I->assertNull(RuntimeContext::get(Responder::class));
   }
 
+  public function testGlobalPipesRunOncePerRegistrationForEachBoundInput(UnitTester $I): void
+  {
+    file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
+    $first = new class implements IPipeTransform {
+      public array $seen = [];
+      public string $suffix = 'A';
+
+      public function transform(mixed $value, array|\stdClass|null $metaData = null): mixed
+      {
+        $this->seen[] = $value;
+        return $value . $this->suffix;
+      }
+    };
+    $second = clone $first;
+    $second->suffix = 'B';
+    $app = AssegaiFactory::create(RuntimeAwareAppModule::class);
+    $app->useGlobalPipes($first)->useGlobalPipes([$second]);
+    $app->setRuntimeRequestContext(new RuntimeRequestContext(
+      server: [
+        'REQUEST_METHOD' => 'POST',
+        'REQUEST_URI' => '/pipe-probe/17/logo?search=blue',
+        'HTTP_HOST' => 'music.example.com',
+        'CONTENT_TYPE' => 'application/json',
+      ],
+      query: ['search' => 'blue'],
+      rawBody: '{"label":"icon","ignored":"other"}',
+    ));
+
+    ob_start();
+    try {
+      $app->run();
+      $response = (string)ob_get_contents();
+    } finally {
+      ob_end_clean();
+      $app->clearRuntimeOverrides();
+    }
+
+    $I->assertSame(['music', '17', 'logo', 'blue', 'icon'], $first->seen);
+    $I->assertSame(['musicA', '17A', 'logoA', 'blueA', 'iconA'], $second->seen);
+    $I->assertSame(
+      ['musicAB', '17AB', 'logoAB', 'blueAB', 'iconAB', '/pipe-probe/17/logo'],
+      json_decode($response, true, flags: JSON_THROW_ON_ERROR),
+    );
+  }
+
   public function testStandardPhpRejectsMalformedJsonAndAllowsStatelessRequests(UnitTester $I): void
   {
     file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
@@ -1377,6 +1443,48 @@ PHP);
     }
   }
 
+  public function testGlobalPipesKeepWorkerRequestsIsolatedAfterARejection(UnitTester $I): void
+  {
+    file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
+    $requests = [];
+    $responses = [];
+    foreach (['first', 'rejected', 'last'] as $tenant) {
+      $request = $this->createFakeOpenSwooleRequest(
+        "/pipe-probe/$tenant-id/$tenant-slug", "search=$tenant-query", ['search' => "$tenant-query"],
+        method: 'POST', rawBody: json_encode(['label' => "$tenant-body"], JSON_THROW_ON_ERROR),
+      );
+      $request->header['host'] = "$tenant.example.com";
+      $requests[] = $request;
+      $responses[] = $this->createFakeOpenSwooleResponse();
+    }
+    $pipe = new class implements IPipeTransform {
+      public array $seen = [];
+
+      public function transform(mixed $value, array|\stdClass|null $metaData = null): mixed
+      {
+        $this->seen[] = $value;
+        if ($value === 'rejected-query') {
+          throw new \Assegai\Core\Exceptions\Http\BadRequestException('Invalid search.');
+        }
+        return $value;
+      }
+    };
+    $app = AssegaiFactory::create(RuntimeAwareAppModule::class, $this->createWorkerRuntime($requests, $responses));
+    $app->useGlobalPipes($pipe)->run();
+
+    $I->assertSame([201, 400, 201], array_column($responses, 'status'));
+    $I->assertSame([
+      'first', 'first-id', 'first-slug', 'first-query', 'first-body',
+      'rejected', 'rejected-id', 'rejected-slug', 'rejected-query',
+      'last', 'last-id', 'last-slug', 'last-query', 'last-body',
+    ], $pipe->seen);
+    $I->assertSame([
+      'last', 'last-id', 'last-slug', 'last-query', 'last-body', '/pipe-probe/last-id/last-slug',
+    ], json_decode($responses[2]->body, true, flags: JSON_THROW_ON_ERROR));
+    $I->assertSame(1, $this->readProtectedProperty($app, 'applicationGraphBuildCount'));
+    $I->assertNull(RuntimeContext::get(Request::class));
+  }
+
   public function testOpenSwooleRejectsMalformedJsonWithoutStartingSessions(UnitTester $I): void
   {
     file_put_contents($this->appConfigFile, "<?php return ['session' => ['enabled' => false]];");
@@ -1400,32 +1508,7 @@ PHP);
       $this->createFakeOpenSwooleResponse(),
       $this->createFakeOpenSwooleResponse(),
     ];
-    $server = new class($requests, $responses) implements OpenSwooleHttpServerInterface {
-      private array $handlers = [];
-
-      public function __construct(private array $requests, private array $responses)
-      {
-      }
-
-      public function set(array $settings): void
-      {
-      }
-
-      public function on(string $event, callable $handler): void
-      {
-        $this->handlers[$event] = $handler;
-      }
-
-      public function start(): void
-      {
-        ($this->handlers['workerStart'])();
-        foreach ($this->requests as $index => $request) {
-          ($this->handlers['request'])($request, $this->responses[$index]);
-        }
-        ($this->handlers['workerExit'])();
-      }
-    };
-    $runtime = new OpenSwooleHttpRuntime(serverFactory: $this->createFakeOpenSwooleFactory($server));
+    $runtime = $this->createWorkerRuntime($requests, $responses);
     $app = AssegaiFactory::create(RuntimeAwareAppModule::class, $runtime);
     $app->enableCors(static function (RequestInterface $request): array {
       if ($request->getHeader('X-Inspect-Body') !== '') {
@@ -2049,6 +2132,36 @@ PHP);
         unlink("$publicDirectory/$filename");
       }
     }
+  }
+
+  private function createWorkerRuntime(array $requests, array $responses): OpenSwooleHttpRuntime
+  {
+    $server = new class($requests, $responses) implements OpenSwooleHttpServerInterface {
+      private array $handlers = [];
+
+      public function __construct(private array $requests, private array $responses)
+      {
+      }
+
+      public function set(array $settings): void
+      {
+      }
+
+      public function on(string $event, callable $handler): void
+      {
+        $this->handlers[$event] = $handler;
+      }
+
+      public function start(): void
+      {
+        ($this->handlers['workerStart'])();
+        foreach ($this->requests as $index => $request) {
+          ($this->handlers['request'])($request, $this->responses[$index]);
+        }
+        ($this->handlers['workerExit'])();
+      }
+    };
+    return new OpenSwooleHttpRuntime(serverFactory: $this->createFakeOpenSwooleFactory($server));
   }
 
   private function createFakeOpenSwooleRequest(

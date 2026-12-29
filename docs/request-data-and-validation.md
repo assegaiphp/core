@@ -70,38 +70,77 @@ Built-in pipes currently include:
 - `ParseFilePipe`
 - `MapProperties`
 
-At the application level, `App` also exposes `useGlobalPipes(...)`. In practice, the clearest request-time pipe flow is still decorator-bound parameter handling, especially on `#[Body(...)]`.
+## Validate a request body
 
-## App-level pipe registration
+Attach `ValidationPipe` to a body parameter to check the values submitted by the client.
+For example, the following handler rejects a post with an empty title or body with HTTP 400.
+The service receives the validated object only when the checks pass.
 
-Assegai exposes an app-level `useGlobalPipes(...)` API in `bootstrap.php`:
+If you pin `assegaiphp/validation` directly, allow version 0.11.2 or a later
+0.11.x patch. This lets the pipe check the values on the submitted object
+even when the DTO has valid defaults.
 
 ```php
-<?php
-
-use Assegai\Core\AssegaiFactory;
+use Assegai\Core\Attributes\Http\Body;
+use Assegai\Core\Attributes\Http\Post;
 use Assegai\Core\Pipes\ValidationPipe;
-use Assegaiphp\BlogApi\AppModule;
+use Assegaiphp\BlogApi\Posts\DTOs\CreatePostDTO;
 
-require __DIR__ . '/vendor/autoload.php';
-
-function bootstrap(): void
+#[Post]
+public function create(#[Body(pipes: ValidationPipe::class)] CreatePostDTO $dto): mixed
 {
-  $app = AssegaiFactory::createFromProject(AppModule::class, __DIR__);
-  $app->useGlobalPipes(new ValidationPipe());
-  $app->run();
+  return $this->postsService->create($dto);
 }
-
-bootstrap();
 ```
 
-If your target app version uses that app-level pipe path, this keeps validation close to the HTTP boundary instead of scattering it through every service method.
+Use `#[Body('title')]` to select a single field. If the field is missing, the
+parameter's default applies. A nullable parameter without a default receives `null`.
+A required field that is missing produces HTTP 400. An explicit JSON `null`
+is checked against the parameter type.
 
-The clearest request-time pipe path is still decorator-bound parameter handling such as `#[Body(pipes: ...)]`.
+For an integer at either end of PHP's range, send a JSON integer or its decimal
+digits as a string. A floating-point value at the limit can also represent a
+rounded overflow, so Core rejects it with HTTP 400.
+
+## Register a global pipe
+
+To validate DTOs across the application, register `ValidationPipe` before calling
+`run()`. Use `#[Body] CreatePostDTO $dto` in the handler. You can omit the local
+validation pipe when you register it globally.
+
+```php
+use Assegai\Core\Pipes\ValidationPipe;
+
+$app->useGlobalPipes(new ValidationPipe());
+$app->run();
+```
+
+Each global pipe runs once per bound request argument. This includes body
+fields, route values (including parameters matched by name or position), query
+fields, host parameters and uploaded files. Selecting a whole body or query
+passes it as one value. Request and response objects, injected services and
+defaults for missing fields bypass the pipes.
+
+A named field is read only from its declared source. For example, when a route
+contains `:id`, `#[Query('id')] ?int $filter = null` still receives `null` if
+the query omits `id`. A missing required field returns HTTP 400.
+
+## Combine global and parameter pipes
+
+Use a parameter pipe for a rule specific to one input, such as
+`#[Param('id', ParseIntPipe::class)] int $id`. Pass a pipe instance or a class
+name to `#[Body]` or `#[Param]`. For multiple global pipes, pass an array of
+instances or class names to `useGlobalPipes()`.
+
+1. Input pipes transform the selected value.
+2. Core maps the result to the handler's parameter type.
+3. Pipes implementing `BoundValuePipeInterface`, including `ValidationPipe`,
+   receive the mapped value. Invalid DTOs return HTTP 400 before the handler runs.
+
+Within each stage, global pipes run first, then parameter pipes. Both groups run
+in registration order. Registering the same pipe twice runs it twice.
 
 ## Apply a pipe to a bound request body
-
-Because `#[Body]` accepts a `pipes` argument, you can transform payloads before they are cast into your DTO.
 
 Start with a generated pipe:
 
@@ -256,10 +295,12 @@ That keeps the contract obvious at a glance:
 ```mermaid
 flowchart LR
   A["HTTP request body"] --> B["#[Body(...)]"]
-  B --> C["Optional pipe stage"]
-  C --> D["PostsController"]
-  D --> E["PostsService"]
-  E --> F["Repository or domain logic"]
+  B --> C["Transform input"]
+  C --> D["Bind DTO"]
+  D --> E["Validate DTO"]
+  E --> F["PostsController"]
+  F --> G["PostsService"]
+  G --> H["Repository or domain logic"]
 ```
 
 This is one of the reasons Assegai's Nest-like structure works well: transport concerns stay near the controller boundary, while the service still receives a useful object instead of a bag of globals.

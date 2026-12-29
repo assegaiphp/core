@@ -2,10 +2,11 @@
 
 namespace Assegai\Core\Attributes;
 
-use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Exceptions\RenderingException;
 use Assegai\Core\Http\Requests\Request;
+use Assegai\Core\Injector;
 use Assegai\Core\Interfaces\IPipeTransform;
+use Assegai\Core\Routing\RequestParameterBinder;
 use Attribute;
 use ReflectionException;
 use stdClass;
@@ -36,34 +37,12 @@ class Param
     public readonly array|IPipeTransform|string|null $pipes = null
   )
   {
-    $request = Request::resolveCurrent();
-    $params = $request->getParams();
-    $encodedParams = json_encode($params);
-    $value = (!empty($this->key))
-      ? ($params[$this->key] ?? $params)
-      : (is_string($encodedParams) ? json_decode($encodedParams) : new stdClass());
-
-    if ($this->pipes) {
-      if (is_string($this->pipes)) {
-        if (!is_subclass_of($this->pipes, IPipeTransform::class, true)) {
-          throw new EntryNotFoundException($this->pipes);
-        }
-
-        /** @var IPipeTransform $pipe */
-        $pipe = new $this->pipes;
-        $value = $pipe->transform($value);
-      } else if (is_array($this->pipes)) {
-        foreach ($this->pipes as $pipe) {
-          if ($pipe instanceof IPipeTransform) {
-            $value = $pipe->transform($value);
-          }
-        }
-      } else {
-        $value = $this->pipes->transform($value);
-      }
-    }
+    $value = (new RequestParameterBinder(Injector::getInstance()))->bindInput(
+      null, (object)Request::resolveCurrent()->getParams(), $key, $pipes,
+    );
 
     $this->value = match(true) {
+      $value instanceof stdClass => $value,
       is_array($value) => (object)$value,
       is_bool($value),
       is_numeric($value) => (string)$value,

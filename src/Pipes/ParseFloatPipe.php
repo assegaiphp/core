@@ -4,6 +4,7 @@ namespace Assegai\Core\Pipes;
 
 use Assegai\Core\Exceptions\Http\BadRequestException;
 use Assegai\Core\Interfaces\IPipeTransform;
+use Assegai\Core\Util\TypeManager;
 use stdClass;
 
 class ParseFloatPipe implements IPipeTransform
@@ -16,9 +17,9 @@ class ParseFloatPipe implements IPipeTransform
    */
   public function transform(mixed $value, array|stdClass|null $metaData = null): float
   {
-    if (!is_numeric($value))
+    if (!TypeManager::canParseFloat($value))
     {
-      throw new BadRequestException("$value is not a numeric string");
+      throw new BadRequestException('Expected a finite number.');
     }
 
     return floatval($value);

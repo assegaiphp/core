@@ -3,9 +3,7 @@
 namespace Assegai\Core\Routing;
 
 use Assegai\Core\Attributes\Controller;
-use Assegai\Core\Attributes\HostParam;
 use Assegai\Core\Attributes\Http\All;
-use Assegai\Core\Attributes\Http\Body;
 use Assegai\Core\Attributes\Http\Delete;
 use Assegai\Core\Attributes\Http\Get;
 use Assegai\Core\Attributes\Http\Head;
@@ -15,12 +13,9 @@ use Assegai\Core\Attributes\Http\Options;
 use Assegai\Core\Attributes\Http\Patch;
 use Assegai\Core\Attributes\Http\Post;
 use Assegai\Core\Attributes\Http\Put;
-use Assegai\Core\Attributes\Http\Query;
 use Assegai\Core\Attributes\Http\Redirect;
 use Assegai\Core\Attributes\Http\Sse;
 use Assegai\Core\Attributes\Param;
-use Assegai\Core\Attributes\Req;
-use Assegai\Core\Attributes\Res;
 use Assegai\Core\Attributes\ResponseStatus;
 use Assegai\Core\Attributes\UseFilters;
 use Assegai\Core\Attributes\UseGuards;
@@ -50,7 +45,6 @@ use Assegai\Core\Interfaces\IOnGuard;
 use Assegai\Core\Interfaces\IPipeTransform;
 use Assegai\Core\Interfaces\MiddlewareInterface;
 use Assegai\Core\ModuleManager;
-use Assegai\Core\Util\TypeManager;
 use Assegai\Core\Util\Validator;
 use Exception;
 use InvalidArgumentException;
@@ -60,8 +54,6 @@ use ReflectionException;
 use ReflectionMethod;
 use ReflectionParameter;
 use ReflectionUnionType;
-use stdClass;
-use Symfony\Component\Console\Output\ConsoleOutput;
 use Twig\Error\LoaderError;
 use Twig\Error\RuntimeError;
 use Twig\Error\SyntaxError;
@@ -106,7 +98,7 @@ final class Router
      */
     private ModuleManager $moduleManager;
     /**
-     * @var array The global pipes.
+     * @var list<IPipeTransform|string> The global pipes.
      */
     private array $globalPipes = [];
     /**
@@ -1755,264 +1747,24 @@ final class Router
     private function resolveHandlerParameters(ReflectionMethod $activatedHandler, Request $request): array
     {
         $dependencies = [];
+        $binder = new RequestParameterBinder($this->injector, $this->globalPipes);
 
-        $params = $activatedHandler->getParameters();
-
-        foreach ($params as $param) {
-            $paramIsUnionType = $param->getType() instanceof ReflectionUnionType;
-            $paramAttributeReflections = $param->getAttributes();
-
-            $paramTypeName = match (true) {
-                $paramIsUnionType => $param->getType()->getTypes()[0]->getName(),
-                !is_null($param->getType()) => $param->getType()->getName(),
-                default => 'stdClass'
-            };
-            $isStandardClassType = is_subclass_of($paramTypeName, stdClass::class) || $paramTypeName === 'stdClass';
-
-            $dependency = match (true) {
-                $paramIsUnionType => match (true) {
-                    $param->getType()->getTypes()[0]->isBuiltin(),
-                    $param->getType()->getTypes()[1]->isBuiltin() => $this->injector->resolveBuiltIn($param, $request, true),
-                },
-                $param->getType()?->isBuiltin(),
-                $isStandardClassType => $this->injector->resolveBuiltIn($param, $request),
-                default => $this->injector->resolve($paramTypeName, $paramAttributeReflections)
-            };
-
-            $dependency = $this->bindRequestHandlerAttributes($param, $dependency, $request);
-            $dependencies[] = $this->resolveRouteParameterFallback($param, $dependency, $request);
+        foreach ($activatedHandler->getParameters() as $parameter) {
+            $dependencies[] = $binder->bind($parameter, $request);
         }
 
         return $dependencies;
     }
 
     /**
-     * Binds the request handler attributes to the given parameter.
-     *
-     * @param ReflectionParameter $param
-     * @param mixed $dependency
-     * @param Request $request
-     * @return mixed
-     * @throws EntryNotFoundException
-     * @throws HttpException
-     * @throws ReflectionException
-     */
-    private function bindRequestHandlerAttributes(ReflectionParameter $param, mixed $dependency, Request $request): mixed
-    {
-        $paramAttributes = $param->getAttributes();
-        $paramTypeName = $param->getType() instanceof ReflectionUnionType
-            ? $param->getType()->getTypes()[0]->getName()
-            : $param->getType()?->getName();
-
-        foreach ($paramAttributes as $attribute) {
-            $paramAttributeArgs = $attribute->getArguments();
-            $paramAttributeInstance = $attribute->newInstance();
-
-            switch ($paramAttributeInstance::class) {
-                case Param::class:
-                    if (empty($paramAttributeArgs)) {
-                        return ($paramTypeName === 'string')
-                            ? json_encode($request->getParams())
-                            : (object)$request->getParams();
-                    }
-                    return $request->getParams()[$paramAttributeInstance->key] ??
-                        $request->getParams()[$param->getPosition()] ??
-                        ($param->isOptional() ? $param->getDefaultValue() : null);
-
-                case HostParam::class:
-                    $hostParams = $request->getHostParams();
-
-                    if (empty($paramAttributeArgs)) {
-                        return ($paramTypeName === 'string')
-                            ? json_encode($hostParams)
-                            : (object)$hostParams;
-                    }
-
-                    return $hostParams[$paramAttributeInstance->key] ??
-                        $hostParams[$param->getPosition()] ??
-                        ($param->isOptional() ? $param->getDefaultValue() : null);
-
-                case Query::class:
-                    if (empty($paramAttributeArgs)) {
-                        return ($paramTypeName === 'string')
-                            ? json_encode($request->getQuery())
-                            : $request->getQuery();
-                    }
-
-                    return $request->getQuery()->get($paramAttributeInstance->key) ??
-                        ($param->isOptional() ? $param->getDefaultValue() : null);
-
-                case Body::class:
-                    $output = new ConsoleOutput();
-                    $output->setDecorated(true);
-
-                    if (empty($paramAttributeArgs)) {
-                        $body = ($paramTypeName === 'string')
-                            ? json_encode($request->getBody())
-                            : $request->getBody();
-                    } else {
-                        $key = $param->getName();
-                        $body = $paramAttributeInstance->value ?? null;
-
-                        if ($paramAttributeInstance->pipes) {
-                            if (is_array($paramAttributeInstance->pipes)) {
-                                foreach ($paramAttributeInstance->pipes as $pipe) {
-                                    $body = $this->transformBody($pipe, $body);
-                                }
-                            } else {
-                                $body = $this->transformBody($paramAttributeInstance->pipes, $body);
-                            }
-                        }
-                    }
-
-                    return is_object($body) ? TypeManager::castObjectToUserType($body, $paramTypeName) : $body;
-
-                case Req::class:
-                    return $request;
-
-                case Res::class:
-                    return Response::resolveCurrent();
-
-                default:
-                    if (property_exists($paramAttributeInstance, 'value')) {
-                        return $paramAttributeInstance->value;
-                    }
-//        case Request::class:
-//          $dependency = $request;
-//          break;
-//        case Response::class:
-//          $dependency = Response::getInstance();
-//          break;
-//        case Body::class:
-//          $body = Request::getInstance()->getBody();
-//          if ($body->value) {
-//            $dependency = $body->value;
-//          } else {
-//            foreach ($body as $key => $value) {
-//              if (property_exists($dependency, $key)) {
-//                $dependency->$key = $value;
-//              }
-//            }
-//          }
-//          break;
-            }
-        }
-
-        return $dependency;
-    }
-
-    /**
-     * Transforms the given body using the given pipe.
-     *
-     * @param string|IPipeTransform $pipe The pipe to be used for transformation.
-     * @param mixed $body The body to be transformed.
-     * @param array|stdClass|null $metaData The body to be transformed.
-     * @return mixed The transformed body.
-     * @throws ContainerException
-     * @throws ReflectionException
-     */
-    private function transformBody(string|IPipeTransform $pipe, mixed $body, array|stdClass|null $metaData = null): mixed
-    {
-        if (is_string($pipe)) {
-            $pipe = $this->injector->resolve($pipe);
-        }
-
-        return $pipe->transform($body, $metaData);
-    }
-
-    /**
-     * Falls back to extracted route params for plain scalar handler arguments.
-     *
-     * @param ReflectionParameter $param
-     * @param mixed $dependency
-     * @param Request $request
-     * @return mixed
-     * @throws ReflectionException
-     */
-    private function resolveRouteParameterFallback(ReflectionParameter $param, mixed $dependency, Request $request): mixed
-    {
-        if (!is_null($dependency)) {
-            return $dependency;
-        }
-
-        $paramType = $param->getType();
-        $canBindScalarRouteValue = match (true) {
-            is_null($paramType) => true,
-            $paramType instanceof ReflectionUnionType =>
-            !empty(array_filter($paramType->getTypes(), static fn($type) => $type->isBuiltin() && $type->getName() !== 'null')),
-            default => $paramType->isBuiltin(),
-        };
-
-        if (!$canBindScalarRouteValue) {
-            return $dependency;
-        }
-
-        $requestParams = $request->getParams();
-        $routeValue = $requestParams[$param->getName()] ?? $requestParams[$param->getPosition()] ?? null;
-
-        if (is_null($routeValue)) {
-            return $param->isOptional() ? $param->getDefaultValue() : null;
-        }
-
-        return $this->castRouteParameterValue($param, $routeValue);
-    }
-
-    /**
-     * Casts an extracted route parameter to the handler parameter's declared scalar type.
-     *
-     * @param ReflectionParameter $param
-     * @param mixed $value
-     * @return mixed
-     */
-    private function castRouteParameterValue(ReflectionParameter $param, mixed $value): mixed
-    {
-        $paramType = $param->getType();
-
-        if (is_null($paramType)) {
-            return $value;
-        }
-
-        $typeName = match (true) {
-            $paramType instanceof ReflectionUnionType => $this->getPreferredBuiltInTypeName($paramType),
-            default => $paramType->getName(),
-        };
-
-        return match ($typeName) {
-            'int' => (int)$value,
-            'float' => (float)$value,
-            'bool' => filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? (bool)$value,
-            'string' => (string)$value,
-            'array' => is_array($value) ? $value : [$value],
-            default => $value,
-        };
-    }
-
-    /**
-     * Returns the first non-null builtin type name from a union declaration.
-     *
-     * @param ReflectionUnionType $unionType
-     * @return string
-     */
-    private function getPreferredBuiltInTypeName(ReflectionUnionType $unionType): string
-    {
-        foreach ($unionType->getTypes() as $type) {
-            if ($type->isBuiltin() && $type->getName() !== 'null') {
-                return $type->getName();
-            }
-        }
-
-        return $unionType->getTypes()[0]->getName();
-    }
-
-    /**
      * Adds global pipes to the router.
      *
-     * @param array $pipes The list of global pipes to be added.
+     * @param array<array-key, IPipeTransform|string> $pipes The global registrations to append.
      * @return void
      */
     public function addGlobalPipes(array $pipes): void
     {
-        $this->globalPipes = [...$this->globalPipes, ...$pipes];
+        $this->globalPipes = [...$this->globalPipes, ...array_values($pipes)];
     }
 
     /**

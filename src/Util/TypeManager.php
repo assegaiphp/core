@@ -5,6 +5,7 @@ namespace Assegai\Core\Util;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Exceptions\Http\HttpException;
 use Assegai\Core\Http\HttpStatus;
+use Assegai\Core\Http\Requests\RequestQuery;
 use BackedEnum;
 use DateTime;
 use Psr\Log\LoggerInterface;
@@ -120,6 +121,71 @@ class TypeManager
     return self::$propertyTypeCache[$targetType];
   }
 
+  /**
+   * Map the selected input before running pipes that receive the handler's declared type.
+   * @internal
+   */
+  public static function bindRequestValue(
+    ?ReflectionType $type,
+    string $name,
+    mixed $value,
+    bool $wholeInput = false,
+  ): mixed {
+    if ($type instanceof ReflectionUnionType && is_scalar($value)) {
+      $type = self::resolveScalarTarget($type, $value);
+    }
+    if ($value instanceof RequestQuery && $type instanceof ReflectionNamedType) {
+      $target = $type->getName();
+      if ($target === 'array' || (!$type->isBuiltin() && !$value instanceof $target)) {
+        $value = $value->toArray();
+      }
+    }
+    if ($wholeInput && $value instanceof stdClass && $type instanceof ReflectionNamedType && $type->getName() === 'string') {
+      return json_encode($value, JSON_THROW_ON_ERROR);
+    }
+
+    $bound = self::getValidPropertyValue($type, $name, $value);
+    if ($bound === null || !$type instanceof ReflectionNamedType) {
+      return $bound;
+    }
+
+    return match ($type->getName()) {
+      'int' => (int)$bound,
+      'float' => (float)$bound,
+      'bool' => (bool)$bound,
+      'string' => (string)$bound,
+      default => $bound,
+    };
+  }
+
+  /** Resolve the scalar type before a bound pipe observes the handler argument. */
+  private static function resolveScalarTarget(ReflectionUnionType $type, string|int|float|bool $value): ReflectionType
+  {
+    $members = [];
+    foreach ($type->getTypes() as $member) {
+      if ($member instanceof ReflectionNamedType && $member->isBuiltin()) {
+        $members[$member->getName()] = $member;
+      }
+    }
+
+    $actual = get_debug_type($value);
+    if (isset($members[$actual])) {
+      return $members[$actual];
+    }
+    if (is_string($value) && is_numeric($value) && isset($members['int'], $members['float'])) {
+      // PHP distinguishes integer strings from decimal and exponential notation.
+      return $members[get_debug_type($value + 0)];
+    }
+    if (isset($members['int']) && (is_bool($value) || self::canParseInteger($value))) {
+      return $members['int'];
+    }
+    if (isset($members['float']) && (is_bool($value) || self::canParseFloat($value))) {
+      return $members['float'];
+    }
+
+    return $members['string'] ?? $members['bool'] ?? $type;
+  }
+
   protected static function getValidPropertyValue(
     ?ReflectionType $propertyReflectionType,
     int|string $key,
@@ -217,7 +283,11 @@ class TypeManager
     }
 
     if (in_array($typeName, ['string', 'int', 'float', 'bool'], true)) {
-      if (is_scalar($value)) {
+      if (is_bool($value) || match ($typeName) {
+        'int' => self::canParseInteger($value),
+        'float' => self::canParseFloat($value),
+        default => is_scalar($value),
+      }) {
         return $value;
       }
 
@@ -298,6 +368,24 @@ class TypeManager
     }
 
     return $value;
+  }
+
+  /** @internal */
+  public static function canParseInteger(mixed $value): bool
+  {
+    if (!is_numeric($value)) {
+      return false;
+    }
+
+    // Integer strings stay exact. Floats at either limit can be rounded from out-of-range input.
+    $number = $value + 0;
+    return is_int($number) || ($number > PHP_INT_MIN && $number < -(float)PHP_INT_MIN);
+  }
+
+  /** @internal */
+  public static function canParseFloat(mixed $value): bool
+  {
+    return is_numeric($value) && is_finite((float)$value);
   }
 
   /**
