@@ -27,9 +27,9 @@ interface AppInterface
   public function enableCors(CorsOptions|array|callable|null $options = null): static;
 
   /**
-   * Specifies a list of pipes that should be used by the `App` instance.
+   * Appends transformations and validators for bound request values.
    *
-   * @param IPipeTransform|array $pipes A list of pipes to be used by the `App` instance.
+   * @param IPipeTransform|array<array-key, IPipeTransform|class-string<IPipeTransform>> $pipes
    * @return static The current `App` instance.
    */
   public function useGlobalPipes(IPipeTransform|array $pipes): self;

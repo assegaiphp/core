@@ -25,8 +25,7 @@ class Query
     $request = Request::resolveCurrent();
     $this->value = $request->getQuery();
 
-    if ($this->key)
-    {
+    if ($this->key !== null && $this->key !== '') {
       $this->value = $this->value->get($this->key);
     }
   }

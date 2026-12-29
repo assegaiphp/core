@@ -98,13 +98,45 @@ For an integer at either end of PHP's range, send a JSON integer or its decimal
 digits as a string. A floating-point value at the limit can also represent a
 rounded overflow, so Core rejects it with HTTP 400.
 
-## Apply a pipe to a bound request body
+## Register a global pipe
 
-Body pipes can be instances or class names. Each registration runs once.
-Input pipes run on the selected field or the whole request body. Core then
-maps the result to the parameter type. Pipes that implement
-`BoundValuePipeInterface`, including `ValidationPipe`, receive that mapped value.
-Pipes run in declaration order within each stage.
+To validate DTOs across the application, register `ValidationPipe` before calling
+`run()`. Use `#[Body] CreatePostDTO $dto` in the handler. You can omit the local
+validation pipe when you register it globally.
+
+```php
+use Assegai\Core\Pipes\ValidationPipe;
+
+$app->useGlobalPipes(new ValidationPipe());
+$app->run();
+```
+
+Each global pipe runs once per bound request argument. This includes body
+fields, route values (including parameters matched by name or position), query
+fields, host parameters and uploaded files. Selecting a whole body or query
+passes it as one value. Request and response objects, injected services and
+defaults for missing fields bypass the pipes.
+
+A named field is read only from its declared source. For example, when a route
+contains `:id`, `#[Query('id')] ?int $filter = null` still receives `null` if
+the query omits `id`. A missing required field returns HTTP 400.
+
+## Combine global and parameter pipes
+
+Use a parameter pipe for a rule specific to one input, such as
+`#[Param('id', ParseIntPipe::class)] int $id`. Pass a pipe instance or a class
+name to `#[Body]` or `#[Param]`. For multiple global pipes, pass an array of
+instances or class names to `useGlobalPipes()`.
+
+1. Input pipes transform the selected value.
+2. Core maps the result to the handler's parameter type.
+3. Pipes implementing `BoundValuePipeInterface`, including `ValidationPipe`,
+   receive the mapped value. Invalid DTOs return HTTP 400 before the handler runs.
+
+Within each stage, global pipes run first, then parameter pipes. Both groups run
+in registration order. Registering the same pipe twice runs it twice.
+
+## Apply a pipe to a bound request body
 
 Start with a generated pipe:
 

@@ -7,7 +7,7 @@ use Assegai\Core\Exceptions\RenderingException;
 use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Injector;
 use Assegai\Core\Interfaces\IPipeTransform;
-use Assegai\Core\Routing\RequestBodyBinder;
+use Assegai\Core\Routing\RequestParameterBinder;
 use Attribute;
 use ReflectionException;
 use stdClass;
@@ -45,8 +45,8 @@ class Body
     public readonly array|IPipeTransform|string|null $pipes = null
   )
   {
-    $this->value = (new RequestBodyBinder(Injector::getInstance()))->bind(
-      Request::resolveCurrent(), null, $key, $pipes,
+    $this->value = (new RequestParameterBinder(Injector::getInstance()))->bindInput(
+      null, Request::resolveCurrent()->getBody(), $key, $pipes,
     );
   }
 }

@@ -13,7 +13,8 @@ use ReflectionClass;
 /** @internal */
 final readonly class PipesConsumer
 {
-  public function __construct(private Injector $injector)
+  /** @param list<IPipeTransform|string> $globalPipes */
+  public function __construct(private Injector $injector, private array $globalPipes = [])
   {
   }
 
@@ -27,8 +28,9 @@ final readonly class PipesConsumer
   public function transform(mixed $value, array|IPipeTransform|string|null $pipes, ?Closure $bind = null): mixed
   {
     $boundPipes = [];
-    foreach (is_array($pipes) ? $pipes : ($pipes === null ? [] : [$pipes]) as $pipe) {
-      $instance = is_string($pipe) ? $this->resolvePipe($pipe) : $pipe;
+    $localPipes = is_array($pipes) ? array_values($pipes) : ($pipes === null ? [] : [$pipes]);
+    foreach ([...$this->globalPipes, ...$localPipes] as $pipe) {
+      $instance = $this->resolvePipe($pipe);
       if ($instance instanceof BoundValuePipeInterface) {
         $boundPipes[] = $instance;
       } else {
@@ -46,8 +48,14 @@ final readonly class PipesConsumer
     return $value;
   }
 
-  private function resolvePipe(string $class): IPipeTransform
+  private function resolvePipe(mixed $class): IPipeTransform
   {
+    if ($class instanceof IPipeTransform) {
+      return $class;
+    }
+    if (!is_string($class)) {
+      throw new ContainerException('Each pipe must implement IPipeTransform.');
+    }
     if (!is_a($class, IPipeTransform::class, true)) {
       throw new EntryNotFoundException($class);
     }

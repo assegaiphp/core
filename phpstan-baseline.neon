@@ -21,11 +21,6 @@ parameters:
 			path: src/App.php
 
 		-
-			message: "#^Method Assegai\\\\Core\\\\App\\:\\:useGlobalPipes\\(\\) has parameter \\$pipes with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/App.php
-
-		-
 			message: "#^Parameter \\#1 \\$logger of class Assegai\\\\Core\\\\Exceptions\\\\Handlers\\\\HttpExceptionHandler constructor expects Psr\\\\Log\\\\LoggerInterface, Psr\\\\Log\\\\LoggerInterface\\|null given\\.$#"
 			count: 1
 			path: src/App.php
@@ -538,26 +533,6 @@ parameters:
 			path: src/Http/Requests/Request.php
 
 		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\RequestQuery\\:\\:__construct\\(\\) has parameter \\$props with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Requests/RequestQuery.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\RequestQuery\\:\\:get\\(\\) return type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Requests/RequestQuery.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Http\\\\Requests\\\\RequestQuery\\:\\:toArray\\(\\) return type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Requests/RequestQuery.php
-
-		-
-			message: "#^Property Assegai\\\\Core\\\\Http\\\\Requests\\\\RequestQuery\\:\\:\\$props type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Http/Requests/RequestQuery.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\Http\\\\Responses\\\\ApiResponse\\:\\:toArray\\(\\) should return array\\{data\\: mixed, skip\\: int, limit\\: int, total\\: int\\} but returns array\\.$#"
 			count: 1
 			path: src/Http/Responses/ApiResponse.php
@@ -675,17 +650,7 @@ parameters:
 
 
 		-
-			message: "#^Cannot call method getTypes\\(\\) on ReflectionType\\|null\\.$#"
-			count: 1
-			path: src/Injector.php
-
-		-
 			message: "#^Cannot unset offset int on array\\<string, mixed\\>\\.$#"
-			count: 1
-			path: src/Injector.php
-
-		-
-			message: "#^Expression on left side of \\?\\? is not nullable\\.$#"
 			count: 1
 			path: src/Injector.php
 
@@ -780,11 +745,6 @@ parameters:
 			path: src/Injector.php
 
 		-
-			message: "#^Parameter \\#1 \\$object_or_class of function method_exists expects object\\|string, ReflectionType\\|null given\\.$#"
-			count: 1
-			path: src/Injector.php
-
-		-
 			message: "#^Parameter \\#2 \\$providerClass of method Assegai\\\\Core\\\\ModuleManager\\:\\:canModuleAccessProvider\\(\\) expects class\\-string, string given\\.$#"
 			count: 1
 			path: src/Injector.php
@@ -843,11 +803,6 @@ parameters:
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Interfaces\\\\AppInterface\\:\\:useGlobalInterceptors\\(\\) has parameter \\$interceptors with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Interfaces/AppInterface.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Interfaces\\\\AppInterface\\:\\:useGlobalPipes\\(\\) has parameter \\$pipes with no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Interfaces/AppInterface.php
 
@@ -1275,31 +1230,16 @@ parameters:
 
 		-
 			message: "#^Call to an undefined method ReflectionIntersectionType\\|ReflectionNamedType\\:\\:getName\\(\\)\\.$#"
-			count: 8
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Call to an undefined method ReflectionIntersectionType\\|ReflectionNamedType\\:\\:isBuiltin\\(\\)\\.$#"
-			count: 2
+			count: 3
 			path: src/Routing/Router.php
 
 		-
 			message: "#^Call to an undefined method ReflectionType\\:\\:getName\\(\\)\\.$#"
-			count: 7
+			count: 4
 			path: src/Routing/Router.php
 
 		-
 			message: "#^Call to an undefined method ReflectionType\\:\\:isBuiltin\\(\\)\\.$#"
-			count: 3
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Cannot call method getTypes\\(\\) on ReflectionType\\|null\\.$#"
-			count: 3
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Expression on left side of \\?\\? is not nullable\\.$#"
 			count: 1
 			path: src/Routing/Router.php
 
@@ -1319,22 +1259,12 @@ parameters:
 			path: src/Routing/Router.php
 
 		-
-			message: "#^Match expression does not handle remaining value\\: true$#"
-			count: 1
-			path: src/Routing/Router.php
-
-		-
 			message: "#^Method Assegai\\\\Core\\\\Routing\\\\Router\\:\\:activateController\\(\\) has parameter \\$reflectionController with generic class ReflectionClass but does not specify its types\\: T$#"
 			count: 1
 			path: src/Routing/Router.php
 
 		-
 			message: "#^Method Assegai\\\\Core\\\\Routing\\\\Router\\:\\:addGlobalInterceptors\\(\\) has parameter \\$interceptors with no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Method Assegai\\\\Core\\\\Routing\\\\Router\\:\\:addGlobalPipes\\(\\) has parameter \\$pipes with no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Routing/Router.php
 
@@ -1450,11 +1380,6 @@ parameters:
 
 		-
 			message: "#^Property Assegai\\\\Core\\\\Routing\\\\Router\\:\\:\\$globalInterceptors type has no value type specified in iterable type array\\.$#"
-			count: 1
-			path: src/Routing/Router.php
-
-		-
-			message: "#^Property Assegai\\\\Core\\\\Routing\\\\Router\\:\\:\\$globalPipes type has no value type specified in iterable type array\\.$#"
 			count: 1
 			path: src/Routing/Router.php
 

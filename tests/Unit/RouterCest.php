@@ -13,8 +13,6 @@ use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\ModuleManager;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\Routing\Router;
-use Codeception\Attribute\Incomplete;
-use Codeception\Attribute\Skip;
 use Mocks\AllRoutesAppModule;
 use Mocks\MockController;
 use Mocks\ConstrainedRoutingAppModule;
@@ -119,21 +117,20 @@ class RouterCest
    * @throws HttpException
    * @throws ContainerException
    */
-  #[Skip("TODO: Fix the test")]
   public function testTheGetActivatedControllerMethod(UnitTester $I): void
   {
-    $_GET['path'] = self::VALID_TEST_URI;
-    $request = $this->router->getRequest();
-    $controllerTokensList = [
-      MockController::class => new ReflectionClass(MockController::class)
-    ];
+    $controllerTokensList = $this->buildControllerTokensForRootModule(LegacyAppModule::class);
+    $request = $this->makeRequest(self::VALID_TEST_URI);
     $this->controller = $this->router->getActivatedController($request, $controllerTokensList);
     $I->assertInstanceOf(MockController::class, $this->controller);
   }
 
-  #[Skip]
   public function testTheHandleRequestMethod(UnitTester $I): void
   {
+    $I->expectThrowable(HttpException::class, fn() => $this->dispatch('/test/not-a-number', LegacyAppModule::class));
+
+    $result = $this->dispatch('/test/7', LegacyAppModule::class, method: 'PATCH');
+    $I->assertSame('This action updates a #7 user', $result['response']->getBody());
   }
 
   /**

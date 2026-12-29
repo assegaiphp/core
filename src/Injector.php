@@ -7,12 +7,8 @@ namespace Assegai\Core;
 use Assegai\Attributes\Injectable;
 use Assegai\Core\Attributes\Component;
 use Assegai\Core\Attributes\Http\Body;
-use Assegai\Core\Attributes\Http\Query;
 use Assegai\Core\Attributes\Injectable as CoreInjectable;
 use Assegai\Core\Attributes\Modules\Module;
-use Assegai\Core\Attributes\Param;
-use Assegai\Core\Attributes\Req;
-use Assegai\Core\Attributes\Res;
 use Assegai\Core\Enumerations\Scope;
 use Assegai\Core\Exceptions\Container\ContainerException;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
@@ -31,7 +27,7 @@ use Assegai\Core\Interfaces\ParameterResolverInterface;
 use Assegai\Core\Interfaces\ITokenStoreOwner;
 use Assegai\Core\Queues\QueueFactory;
 use Assegai\Core\Queues\QueueParameterResolver;
-use Assegai\Core\Routing\RequestBodyBinder;
+use Assegai\Core\Routing\RequestParameterBinder;
 use Assegai\Core\Runtimes\ModuleResolutionContext;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Codeception\Attribute\Skip;
@@ -620,67 +616,14 @@ final class Injector implements ITokenStoreOwner, IContainer
    *
    * @param ReflectionParameter $param The parameter to resolve.
    * @param Request $request The request object.
-   * @param bool $isUnionType True if the parameter is a union type, false otherwise.
+   * @param bool $isUnionType Retained for existing callers. The parameter supplies its own type.
    *
    * @return mixed The resolved parameter.
    * @throws EntryNotFoundException
    */
   public function resolveBuiltIn(ReflectionParameter $param, Request $request, bool $isUnionType = false): mixed
   {
-    $body = $param->getAttributes(Body::class)[0] ?? null;
-    if ($body !== null) {
-      if ($body->isRepeated()) {
-        throw new ContainerException('A handler parameter can have only one Body attribute.');
-      }
-      return (new RequestBodyBinder($this))->bind($request, $param, ...$body->getArguments());
-    }
-
-    $paramType = $param->getType();
-    $paramTypeName = match(true) {
-      $isUnionType => ltrim(array_reduce($paramType->getTypes(), fn($carry, $type) => $carry . '|' . $type->getName(), '') ?? '', '|'),
-      method_exists($param->getType(), 'getName') => $param->getType()->getName(),
-      default => \stdClass::class
-    };
-    $paramAttributes = $param->getAttributes();
-
-    foreach ($paramAttributes as $paramAttribute) {
-      $paramAttributeArgs = $paramAttribute->getArguments();
-      $paramAttributeInstance = $paramAttribute->newInstance();
-
-      switch ($paramAttribute->getName()) {
-        case Param::class:
-          if (empty($paramAttributeArgs)) {
-            return ($paramTypeName === 'string')
-              ? json_encode($request->getParams())
-              : (object)$request->getParams();
-          }
-          return $request->getParams()[$param->getPosition()] ??
-            ($param->isOptional() ? $param->getDefaultValue() : null);
-
-        case Query::class:;
-          if (empty($paramAttributeArgs)) {
-            return ($paramTypeName === 'string')
-              ? json_encode($request->getQuery())
-              : (object)$request->getQuery();
-          }
-
-          return $request->getQuery()->toArray()[$param->getName()] ??
-            ($param->isOptional() ? $param->getDefaultValue() : null);
-
-        case Req::class:
-          return $request;
-
-        case Res::class:
-          return Response::resolveCurrent();
-
-        default:
-          if (property_exists($paramAttributeInstance, 'value')) {
-            return $paramAttributeInstance->value;
-          }
-      }
-    }
-
-    return null;
+    return (new RequestParameterBinder($this))->bind($param, $request);
   }
 
   /**

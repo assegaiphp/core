@@ -159,7 +159,7 @@ class App implements AppInterface
      */
     protected ExceptionHandlerInterface $httpExceptionHandler;
     /**
-     * @var array<IPipeTransform> A list of application scoped pipes
+     * @var list<IPipeTransform|class-string<IPipeTransform>> A list of application scoped pipes
      */
     protected array $pipes = [];
     /**
@@ -724,8 +724,9 @@ class App implements AppInterface
      */
     public function useGlobalPipes(IPipeTransform|array $pipes): self
     {
-        $this->pipes = array_merge($this->pipes, (is_array($pipes) ? $pipes : [$pipes]));
-        $this->router->addGlobalPipes($this->pipes);
+        $registrations = is_array($pipes) ? array_values($pipes) : [$pipes];
+        $this->pipes = [...$this->pipes, ...$registrations];
+        $this->router->addGlobalPipes($registrations);
         return $this;
     }
 

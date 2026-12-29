@@ -142,7 +142,7 @@ class CreatePostDTO
 }
 ```
 
-The app API also exposes a global pipe registration path in `bootstrap.php`:
+Register a global validation pipe in `bootstrap.php` to check incoming DTOs before a controller runs.
 
 ```php
 <?php
@@ -163,9 +163,7 @@ function bootstrap(): void
 bootstrap();
 ```
 
-If your app version uses that global pipe path, it keeps request validation near the transport boundary instead of repeating checks deep in services.
-
-The clearest request-time pipe flow I verified directly in the current core is decorator-bound handling on request parameters like `#[Body(pipes: ...)]`, so that is still a good mental model to keep in mind.
+With this registration, `#[Body] CreatePostDTO $dto` checks the submitted title and body. A failed validation returns HTTP 400. To apply additional transformations to one argument, see [Combine global and parameter pipes](./request-data-and-validation.md#combine-global-and-parameter-pipes).
 
 ## Turn the entity into a real model
 
