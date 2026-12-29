@@ -76,6 +76,10 @@ Attach `ValidationPipe` to a body parameter to check the values submitted by the
 For example, the following handler rejects a post with an empty title or body with HTTP 400.
 The service receives the validated object only when the checks pass.
 
+If you pin `assegaiphp/validation` directly, allow version 0.11.2 or a later
+0.11.x patch. This lets the pipe check the values on the submitted object
+even when the DTO has valid defaults.
+
 ```php
 use Assegai\Core\Attributes\Http\Body;
 use Assegai\Core\Attributes\Http\Post;
@@ -292,11 +296,11 @@ That keeps the contract obvious at a glance:
 flowchart LR
   A["HTTP request body"] --> B["#[Body(...)]"]
   B --> C["Transform input"]
-  C --> F["Bind DTO"]
-  F --> G["Validate DTO"]
-  G --> D["PostsController"]
-  D --> E["PostsService"]
-  E --> F["Repository or domain logic"]
+  C --> D["Bind DTO"]
+  D --> E["Validate DTO"]
+  E --> F["PostsController"]
+  F --> G["PostsService"]
+  G --> H["Repository or domain logic"]
 ```
 
 This is one of the reasons Assegai's Nest-like structure works well: transport concerns stay near the controller boundary, while the service still receives a useful object instead of a bag of globals.

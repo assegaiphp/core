@@ -31,6 +31,7 @@ use Assegai\Core\Runtimes\RuntimeContext;
 use ReflectionParameter;
 use stdClass;
 use Tests\Mocks\InvalidMockDto;
+use Tests\Mocks\ValidMockDto;
 use Tests\Support\UnitTester;
 
 final class BodyBindingCest
@@ -132,6 +133,27 @@ final class BodyBindingCest
     $request = $this->createRequest('/contacts/reject', ['notAString' => 1]);
     $I->expectThrowable(BadRequestException::class, fn() => $this->router->handleRequest($request, $this->controller));
     $I->assertNull($this->controller->input);
+  }
+
+  public function testParameterValidationChecksSubmittedValuesEvenWhenDefaultsAreValid(UnitTester $I): void
+  {
+    $this->assertSubmittedEmailIsValidated($I, '/contacts/email');
+  }
+
+  public function testGlobalValidationChecksSubmittedValuesEvenWhenDefaultsAreValid(UnitTester $I): void
+  {
+    $this->router->addGlobalPipes([new ValidationPipe()]);
+    $this->assertSubmittedEmailIsValidated($I, '/contacts/global-email');
+  }
+
+  private function assertSubmittedEmailIsValidated(UnitTester $I, string $path): void
+  {
+    $invalid = $this->createRequest($path, ['email' => 'invalid']);
+    $I->expectThrowable(BadRequestException::class, fn() => $this->router->handleRequest($invalid, $this->controller));
+    $I->assertNull($this->controller->input);
+
+    $valid = $this->createRequest($path, ['email' => 'submitted@example.com']);
+    $I->assertSame('submitted@example.com', $this->router->handleRequest($valid, $this->controller)->getBody());
   }
 
   public function testInvalidNumbersFailBeforeDispatchAndValidNumericStringsStillBind(UnitTester $I): void
@@ -406,6 +428,20 @@ final class BodyBindingController
   public function reject(#[Body(pipes: ValidationPipe::class)] InvalidMockDto $input): void
   {
     $this->input = $input;
+  }
+
+  #[Post('email')]
+  public function submitEmail(#[Body(pipes: new ValidationPipe())] ValidMockDto $input): string
+  {
+    $this->input = $input;
+    return $input->email;
+  }
+
+  #[Post('global-email')]
+  public function submitGloballyValidatedEmail(#[Body] ValidMockDto $input): string
+  {
+    $this->input = $input;
+    return $input->email;
   }
 
   #[Post('amount')]
