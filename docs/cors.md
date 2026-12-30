@@ -7,16 +7,18 @@ CORS is disabled until you call `enableCors()`.
 
 ## Enable the defaults
 
-Call `enableCors()` before `run()` in `bootstrap.php`:
+Call `enableCors()` once when you create the application. In a project
+generated with `assegai new`, keep the parameters in the `app.php` factory
+and configure the app before returning it.
 
 ```php
-function bootstrap(): void
-{
-  $app = AssegaiFactory::createFromProject(AppModule::class, __DIR__);
-  $app->enableCors();
-  $app->run();
-}
+$app = AssegaiFactory::createFromProject(AppModule::class, $workingDirectory, paths: $paths);
+$app->enableCors();
+return $app;
 ```
+
+If your project creates the app in `bootstrap.php`, call `$app->enableCors()`
+there before `$app->run()`.
 
 The default policy allows any origin without credentials and allows these methods:
 
@@ -171,8 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 ```
 
-Then configure one policy with `$app->enableCors(...)` in `bootstrap.php` before
-`$app->run()`.
+Then configure one policy with `$app->enableCors(...)` where you create the app.
 
 Do not leave Apache or proxy rules that overwrite `Access-Control-Allow-Origin`. A
 reverse proxy may handle CORS instead of Assegai, but there should be one authoritative
