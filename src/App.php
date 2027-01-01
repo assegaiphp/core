@@ -4,6 +4,7 @@ namespace Assegai\Core;
 
 use Assegai\Core\ApiDocs\OpenApiGenerator;
 use Assegai\Core\ApiDocs\SwaggerUiRenderer;
+use Assegai\Core\Attributes\UseGuards;
 use Assegai\Core\Config\AppConfig;
 use Assegai\Core\Config\ComposerConfig;
 use Assegai\Core\Config\ProjectConfig;
@@ -22,6 +23,7 @@ use Assegai\Core\Exceptions\Handlers\DefaultErrorHandler;
 use Assegai\Core\Exceptions\Handlers\HttpExceptionHandler;
 use Assegai\Core\Exceptions\Handlers\WhoopsErrorHandler;
 use Assegai\Core\Exceptions\Handlers\WhoopsExceptionHandler;
+use Assegai\Core\Exceptions\Http\ForbiddenException;
 use Assegai\Core\Exceptions\Http\HttpException;
 use Assegai\Core\Exceptions\Http\InternalServerErrorException;
 use Assegai\Core\Exceptions\Http\NotFoundException;
@@ -57,6 +59,7 @@ use Assegai\Core\Http\Sessions\SessionPolicy;
 use Assegai\Core\Interfaces\AppInterface;
 use Assegai\Core\Interfaces\HttpRuntimeInterface;
 use Assegai\Core\Interfaces\IAssegaiInterceptor;
+use Assegai\Core\Interfaces\ICanActivate;
 use Assegai\Core\Interfaces\IPipeTransform;
 use Assegai\Core\Interfaces\OnApplicationBootstrapInterface;
 use Assegai\Core\Interfaces\OnApplicationShutdownInterface;
@@ -717,6 +720,21 @@ class App implements AppInterface
     protected function invalidateMiddlewareGraph(): void
     {
         $this->middlewarePrepared = false;
+    }
+
+    /**
+     * Registers guards for every controller handler in this application.
+     *
+     * @param ICanActivate|class-string<ICanActivate>|list<ICanActivate|class-string<ICanActivate>> $guards
+     * @param class-string<Throwable> $exceptionClassName
+     */
+    public function useGlobalGuards(
+        ICanActivate|string|array $guards,
+        string $exceptionClassName = ForbiddenException::class,
+    ): self
+    {
+        $this->router->addGlobalGuards(new UseGuards($guards, $exceptionClassName));
+        return $this;
     }
 
     /**

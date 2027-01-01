@@ -36,7 +36,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   php "$policy_console/tools/release-check.php" \
     --mode=consumer --purpose=current-train --format=json \
     --console-root="$policy_console" --console-ref=87f3466c5801e0823c13fdd3b81ce376573d63f3 \
-    --core-root="$policy_core" --core-ref=e31ffdfacf629241fd7a1d1a4f69f52f3ecd0e2f \
+    --core-root="$policy_core" --core-ref=bbc200a0c54de1b8fc1b28f183377dce1138d405 \
     --inventory="$policy_core/meta/releases/0.11.json" \
     --modules="$policy_core/meta/framework-modules.json" \
     --manifest="$verification_dir/source/composer.json" \

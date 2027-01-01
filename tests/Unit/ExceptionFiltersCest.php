@@ -8,6 +8,7 @@ use Assegai\Core\Attributes\Injectable;
 use Assegai\Core\Attributes\Http\Get;
 use Assegai\Core\Attributes\Modules\Module;
 use Assegai\Core\Attributes\OnException;
+use Assegai\Core\Attributes\SkipGuards;
 use Assegai\Core\Attributes\UseFilters;
 use Assegai\Core\Attributes\UseGuards;
 use Assegai\Core\Consumers\MiddlewareConsumer;
@@ -15,6 +16,7 @@ use Assegai\Core\Exceptions\Filters\LoginRedirectFilter;
 use Assegai\Core\Exceptions\Filters\LoginRedirectFilterOptions;
 use Assegai\Core\Exceptions\Http\UnauthorizedException;
 use Assegai\Core\Exceptions\Interfaces\ExceptionFilterInterface;
+use Assegai\Core\Http\Requests\Request;
 use Assegai\Core\Interfaces\AssegaiModuleInterface;
 use Assegai\Core\Interfaces\ICanActivate;
 use Assegai\Core\Interfaces\IExecutionContext;
@@ -29,6 +31,88 @@ final class DenyGuard implements ICanActivate
     return false;
   }
 }
+
+#[Injectable]
+final readonly class GlobalSessionGuard implements ICanActivate
+{
+  public function __construct(private Request $request, private FilterAudit $audit) {}
+
+  public function canActivate(IExecutionContext $context): bool
+  {
+    $this->audit::$calls++;
+    return $this->request->getPath() === '/welcome';
+  }
+}
+
+#[Controller('/')]
+final class LoginController
+{
+  #[Get('login')]
+  #[SkipGuards(GlobalSessionGuard::class)]
+  public function login(): string
+  {
+    return 'login';
+  }
+
+  #[Get('welcome')]
+  public function welcome(): string
+  {
+    return 'welcome';
+  }
+}
+
+#[Controller('inbox')]
+#[UseFilters(LoginRedirectFilter::class)]
+final class InboxController
+{
+  public static int $handlerCalls = 0;
+
+  #[Get]
+  public function index(): string
+  {
+    self::$handlerCalls++;
+    return 'inbox';
+  }
+
+  #[Get('archive')]
+  #[UseFilters(HandlerUnauthorizedFilter::class)]
+  public function archive(): string
+  {
+    self::$handlerCalls++;
+    return 'archive';
+  }
+}
+
+#[Module(controllers: [InboxController::class])]
+final class InboxModule {}
+
+#[Module(controllers: [LoginController::class], imports: [InboxModule::class], providers: [GlobalSessionGuard::class, FilterAudit::class])]
+final class GlobalGuardModule {}
+
+final class AdminLoginRequired extends UnauthorizedException {}
+
+#[Controller('orders')]
+final class OrdersController
+{
+  #[Get]
+  public function index(): string
+  {
+    throw new RuntimeException('A denied orders handler must never run.');
+  }
+}
+
+#[Module(controllers: [OrdersController::class])]
+final class OrdersModule {}
+
+#[Module(controllers: [LoginController::class], imports: [OrdersModule::class], providers: [GlobalSessionGuard::class, FilterAudit::class])]
+#[UseGuards(GlobalSessionGuard::class, AdminLoginRequired::class)]
+final class BrowserModule {}
+
+#[Module(controllers: [ApiPrivateController::class], providers: [DenyGuard::class])]
+final class ApiModule {}
+
+#[Module(imports: [BrowserModule::class, ApiModule::class])]
+final class MixedModule {}
 
 #[Controller('members')]
 #[UseGuards(DenyGuard::class, UnauthorizedException::class)]
@@ -158,12 +242,19 @@ use Assegai\Core\Http\Responses\Interfaces\ResponseInterface;
 use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Interfaces\AppInterface;
 use Assegai\Core\Interfaces\HttpRuntimeInterface;
+use Assegai\Core\Interfaces\ICanActivate;
+use Assegai\Core\Interfaces\IExecutionContext;
 use Assegai\Core\Runtimes\RuntimeContext;
 use Assegai\Core\Session;
 use InvalidArgumentException;
 use RuntimeException;
+use Tests\ExceptionFilters\AdminLoginRequired;
 use Tests\ExceptionFilters\ExceptionFilterAppModule;
 use Tests\ExceptionFilters\FilterAudit;
+use Tests\ExceptionFilters\GlobalGuardModule;
+use Tests\ExceptionFilters\GlobalSessionGuard;
+use Tests\ExceptionFilters\InboxController;
+use Tests\ExceptionFilters\MixedModule;
 use Tests\ExceptionFilters\ProtectedMembersController;
 use Tests\ExceptionFilters\TeapotExceptionFilter;
 use Tests\Support\UnitTester;
@@ -280,6 +371,60 @@ final class ExceptionFiltersCest
     $I->assertSame('assegai_filter_test', session_name());
     $I->assertSame(0, ProtectedMembersController::$handlerCalls);
     $I->assertSame(0, $globalFilter->calls);
+  }
+
+  public function testGlobalGuardsAppendOnceAndScopedDenialsEmitOnlyOnce(UnitTester $I): void
+  {
+    $audit = new class implements ICanActivate {
+      public array $handlers = [];
+
+      public function canActivate(IExecutionContext $context): bool
+      {
+        $this->handlers[] = $context->getHandler()->getName();
+        return true;
+      }
+    };
+    InboxController::$handlerCalls = 0;
+    $app = AssegaiFactory::create(GlobalGuardModule::class, $this->createExecutingRuntime());
+    $app->useGlobalGuards([$audit])
+      ->useGlobalGuards(GlobalSessionGuard::class, UnauthorizedException::class);
+
+    foreach (['/login' => 200, '/welcome' => 200, '/inbox' => 303, '/inbox/archive' => 409] as $uri => $status) {
+      $emitter = $this->createCapturingEmitter();
+      $app->setRuntimeRequestContext($this->requestContext($uri));
+      $app->setRuntimeResponseEmitter($emitter);
+      $app->run();
+
+      $I->assertCount(1, $emitter->emissions);
+      $response = $emitter->emissions[0]['response'];
+      $I->assertSame($status, $response->getStatusCode(), $uri);
+      if ($uri === '/inbox') {
+        $I->assertSame('/configured-sign-in', $response->getHeader('Location'));
+        $I->assertSame('/inbox', $_SESSION['security']['intended_url'] ?? null);
+      }
+    }
+    $I->assertSame(['login', 'welcome', 'index', 'archive'], $audit->handlers);
+    $I->assertSame(3, FilterAudit::$calls);
+    $I->assertSame(0, InboxController::$handlerCalls);
+  }
+
+  public function testInheritedLoginDenialRedirectsOnlyBrowserRequests(UnitTester $I): void
+  {
+    $app = AssegaiFactory::create(MixedModule::class, $this->createExecutingRuntime());
+    $app->useGlobalFilters(LoginRedirectFilter::class, AdminLoginRequired::class);
+
+    foreach (['/orders' => 303, '/login' => 200, '/api/private' => 401] as $uri => $status) {
+      $emitter = $this->createCapturingEmitter();
+      $app->setRuntimeRequestContext($this->requestContext($uri));
+      $app->setRuntimeResponseEmitter($emitter);
+      $app->run();
+
+      $I->assertCount(1, $emitter->emissions);
+      $response = $emitter->emissions[0]['response'];
+      $I->assertSame($status, $response->getStatusCode(), $uri);
+      $I->assertSame($status === 303 ? '/configured-sign-in' : null, $response->getHeader('Location'));
+    }
+    $I->assertSame(1, FilterAudit::$calls);
   }
 
   public function testMultipleGlobalFiltersAndDependencyInjectionAreSupported(UnitTester $I): void

@@ -253,6 +253,62 @@ The complete `authentication.loginRedirect` surface is:
 - `targetSessionKey`: dot-delimited session key used for that URL
 - `excludedPaths`: additional exact paths that must remain `401` responses
 
+## Protect a browser branch with a shared login
+
+On Core 0.11.7 and later, the following registration covers an admin
+dashboard and every imported page on the admin host. Keep public controllers
+in a separate branch. Register the authentication providers as shown below.
+
+```php
+namespace App\Admin;
+
+use App\Auth\SessionAuthGuard;
+use Assegai\Core\Attributes\Modules\Module;
+use Assegai\Core\Attributes\UseGuards;
+use Assegai\Core\Exceptions\Http\UnauthorizedException;
+
+final class AdminLoginRequired extends UnauthorizedException {}
+
+#[Module(controllers: [AdminController::class], imports: [ReportsModule::class])]
+#[UseGuards(SessionAuthGuard::class, AdminLoginRequired::class)]
+final class AdminModule {}
+```
+
+Set `#[Controller(path: '/', host: 'admin.example.org')]` on
+`AdminController`. Set `authentication.loginRedirect.url` to `/login`.
+Register the filter once at startup for this specific exception so an
+ordinary API `UnauthorizedException` still produces a 401.
+
+```php
+use App\Admin\AdminLoginRequired;
+use Assegai\Core\Exceptions\Filters\LoginRedirectFilter;
+
+$app->useGlobalFilters(LoginRedirectFilter::class, AdminLoginRequired::class);
+```
+
+Put both `GET /login` and `POST /login` on the admin controller. Apply
+`#[SkipGuards(SessionAuthGuard::class)]` to each of those methods. A
+child module needs no login endpoint. Handler and controller filters on
+the selected route still take precedence over global filters.
+
+For a compulsory password change, require a fully authenticated session in
+`SessionAuthGuard`. On the password-change handlers, skip that one guard
+and require a guard that checks for a valid pending session.
+
+```php
+use Assegai\Core\Attributes\SkipGuards;
+use Assegai\Core\Attributes\UseGuards;
+
+#[SkipGuards(SessionAuthGuard::class)]
+#[UseGuards(PasswordChangeGuard::class)]
+```
+
+Keep logout available to the session types allowed to sign out. Rotate the
+session identifier when granting full access. Verify that a pending session
+cannot reach protected child pages or submit actions there. The built-in
+filter remembers a safe return target in the session. A custom query-based
+return flow must validate its target before redirecting.
+
 ## Add login and logout endpoints
 
 ```php
