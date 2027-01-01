@@ -3,9 +3,11 @@
 namespace Assegai\Core;
 
 use Assegai\Core\Attributes\Modules\Module;
+use Assegai\Core\Exceptions\ConfigurationException;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Attributes\Controller;
 use Assegai\Core\Exceptions\Http\NotFoundException;
+use Assegai\Core\Routing\GuardScope;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionException;
@@ -52,6 +54,8 @@ class ControllerManager
    * @var array<string, array{id: string, module: string, controller: ReflectionClass<object>, local_path: string, resolved_path: string, hosts: array<int, string>, host_groups: array<int, array<int, string>>}>
    */
   protected array $controllerRouteContexts = [];
+  /** @var array<string, GuardScope> Guard declarations keyed by the selected controller mount. */
+  private array $controllerGuardScopes = [];
   /**
    * @var array<class-string, array<string, true>>
    */
@@ -225,6 +229,13 @@ class ControllerManager
     return $this->controllerRouteContexts[$contextId] ?? null;
   }
 
+  /** @internal */
+  public function getControllerGuardScope(string $contextId): GuardScope
+  {
+    return $this->controllerGuardScopes[$contextId]
+      ?? throw new ConfigurationException('The selected controller mount is no longer registered.');
+  }
+
   /**
    * @return array{id: string, module: string, prefix: string, host_groups: array<int, array<int, string>>, import_host_groups: array<int, array<int, string>>, controllers: array<int, string>, imports: array<int, string>}|null
    */
@@ -329,6 +340,7 @@ class ControllerManager
     $this->moduleBranchHostGroupsMap = [];
     $this->controllerRouteMetadata = [];
     $this->controllerRouteContexts = [];
+    $this->controllerGuardScopes = [];
     $this->controllerRouteContextIdsMap = [];
     $this->moduleRouteContexts = [];
     $this->rootModuleRouteContextId = null;
@@ -370,7 +382,7 @@ class ControllerManager
    * Builds a deduplicated graph of module and controller mount contexts.
    *
    * A module class may appear in more than one context when distinct parents contribute different
-   * path or host constraints. Identical diamond mounts collapse to one context. Within cyclic
+   * path, host or guard constraints. Identical diamond mounts collapse to one context. Within cyclic
    * components, path-local ancestry permits every finite simple mount without following a module
    * twice on the same branch.
    *
@@ -404,9 +416,12 @@ class ControllerManager
       'module' => $rootModuleClass,
       'inherited_prefix' => '/',
       'inherited_host_groups' => [],
+      'inherited_guards' => new GuardScope(),
       'component_ancestry' => [$rootModuleClass => true],
     ]];
     $expandedStates = [];
+    $importGuardScopes = [];
+    $mountedPolicies = [];
 
     while ($pendingContext = array_pop($pendingContexts)) {
       $contextId = $pendingContext['id'];
@@ -425,6 +440,8 @@ class ControllerManager
       $inheritedHostGroups = $pendingContext['inherited_host_groups'];
 
       if (!isset($this->moduleRouteContexts[$contextId])) {
+        [$controllerGuards, $importGuards] = $pendingContext['inherited_guards']
+          ->withDeclaration(new ReflectionClass($moduleClass));
         $moduleControllers = $this->loadModuleControllers($moduleClass);
         $controllerContextIds = [];
         $moduleBranchPrefix = $this->normalizePath($inheritedPrefix);
@@ -436,6 +453,13 @@ class ControllerManager
           $localHosts = $this->getControllerHostsFromReflection($controllerReflection);
           $resolvedPath = $this->combinePaths($inheritedPrefix, $localPath);
           $effectiveHostGroups = $this->mergeHostGroups($inheritedHostGroups, $localHosts);
+          // Identical controller mounts cannot be distinguished by the request.
+          // Never let the traversal order decide whether a guard is required.
+          $mount = $this->buildControllerRouteContextId('', $tokenId, $resolvedPath, $effectiveHostGroups);
+          if (isset($mountedPolicies[$mount]) && $mountedPolicies[$mount] !== $controllerGuards->key) {
+            throw new ConfigurationException("Conflicting guard policies for $tokenId at $resolvedPath.");
+          }
+          $mountedPolicies[$mount] = $controllerGuards->key;
           $controllerContextId = $this->buildControllerRouteContextId(
             $contextId,
             $tokenId,
@@ -453,6 +477,7 @@ class ControllerManager
             'host_groups' => $effectiveHostGroups,
           ];
           $this->controllerRouteContextIdsMap[$tokenId][$controllerContextId] = true;
+          $this->controllerGuardScopes[$controllerContextId] = $controllerGuards;
           $controllerContextIds[] = $controllerContextId;
 
           $this->controllerPathTokenIdMap[$tokenId] ??= $resolvedPath;
@@ -466,6 +491,7 @@ class ControllerManager
 
           if ($isFirstController) {
             $moduleBranchPrefix = $resolvedPath;
+            [, $importGuards] = $importGuards->withDeclaration($controllerReflection);
 
             if (!empty($localHosts)) {
               $moduleBranchHostGroups = $effectiveHostGroups;
@@ -476,6 +502,7 @@ class ControllerManager
         }
 
         $this->moduleBranchPrefixMap[$moduleClass] ??= $moduleBranchPrefix;
+        $importGuardScopes[$contextId] = $importGuards;
         $this->moduleBranchHostGroupsMap[$moduleClass] ??= $inheritedHostGroups;
         $this->moduleRouteContexts[$contextId] = [
           'id' => $contextId,
@@ -489,6 +516,7 @@ class ControllerManager
       }
 
       $moduleContext = $this->moduleRouteContexts[$contextId];
+      $importGuards = $importGuardScopes[$contextId];
 
       foreach ($importsMap[$moduleClass] ?? [] as $importedModuleClass) {
         if (isset($componentAncestry[$importedModuleClass])) {
@@ -499,6 +527,7 @@ class ControllerManager
           $importedModuleClass,
           $moduleContext['prefix'],
           $moduleContext['import_host_groups'],
+          $importGuards->key,
         );
 
         if (!in_array($importContextId, $this->moduleRouteContexts[$contextId]['imports'], true)) {
@@ -513,6 +542,7 @@ class ControllerManager
           'module' => $importedModuleClass,
           'inherited_prefix' => $moduleContext['prefix'],
           'inherited_host_groups' => $moduleContext['import_host_groups'],
+          'inherited_guards' => $importGuards,
           'component_ancestry' => $importAncestry,
         ];
       }
@@ -645,12 +675,18 @@ class ControllerManager
    * @param string $inheritedPrefix
    * @param array<int, array<int, string>> $inheritedHostGroups
    */
-  private function buildModuleRouteContextId(string $moduleClass, string $inheritedPrefix, array $inheritedHostGroups): string
+  private function buildModuleRouteContextId(
+    string $moduleClass,
+    string $inheritedPrefix,
+    array $inheritedHostGroups,
+    string $guardKey = '',
+  ): string
   {
     return hash('sha256', implode("\0", [
       $moduleClass,
       $this->normalizePath($inheritedPrefix),
       $this->buildHostGroupsKey($inheritedHostGroups),
+      $guardKey,
     ]));
   }
 

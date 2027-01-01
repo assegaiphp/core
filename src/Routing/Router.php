@@ -17,6 +17,7 @@ use Assegai\Core\Attributes\Http\Redirect;
 use Assegai\Core\Attributes\Http\Sse;
 use Assegai\Core\Attributes\Param;
 use Assegai\Core\Attributes\ResponseStatus;
+use Assegai\Core\Attributes\SkipGuards;
 use Assegai\Core\Attributes\UseFilters;
 use Assegai\Core\Attributes\UseGuards;
 use Assegai\Core\Attributes\UseInterceptors;
@@ -24,6 +25,7 @@ use Assegai\Core\Consumers\GuardsConsumer;
 use Assegai\Core\Consumers\MiddlewareConsumer;
 use Assegai\Core\ControllerManager;
 use Assegai\Core\Enumerations\Http\RequestMethod;
+use Assegai\Core\Exceptions\ConfigurationException;
 use Assegai\Core\Exceptions\Container\ContainerException;
 use Assegai\Core\Exceptions\Container\EntryNotFoundException;
 use Assegai\Core\Exceptions\Http\ForbiddenException;
@@ -41,7 +43,6 @@ use Assegai\Core\Http\Responses\Responders\Responder;
 use Assegai\Core\Http\Responses\Response;
 use Assegai\Core\Injector;
 use Assegai\Core\Interceptors\InterceptorsConsumer;
-use Assegai\Core\Interfaces\IOnGuard;
 use Assegai\Core\Interfaces\IPipeTransform;
 use Assegai\Core\Interfaces\MiddlewareInterface;
 use Assegai\Core\ModuleManager;
@@ -101,6 +102,8 @@ final class Router
      * @var list<IPipeTransform|string> The global pipes.
      */
     private array $globalPipes = [];
+    /** @var list<UseGuards> */
+    private array $globalGuards = [];
     /**
      * @var array The global interceptors.
      */
@@ -115,7 +118,7 @@ final class Router
      */
     private array $controllerCandidateMatchCache = [];
     /**
-     * @var WeakMap<object, array{id: string, module: string, controller: ReflectionClass<object>, local_path: string, resolved_path: string, hosts: array<int, string>, host_groups: array<int, array<int, string>>}>
+     * @var WeakMap<object, array{id: string, resolved_path: string, request: Request, version: int}>
      */
     private WeakMap $activatedControllerRouteContexts;
 
@@ -127,7 +130,7 @@ final class Router
     {
         $this->injector = $injector ?? Injector::getInstance();
         $this->interceptorsConsumer = InterceptorsConsumer::getInstance();
-        $this->guardsConsumer = GuardsConsumer::getInstance();
+        $this->guardsConsumer = new GuardsConsumer($this->injector);
         $this->controllerManager = $controllerManager ?? ControllerManager::getInstance();
         $this->moduleManager = $moduleManager ?? ModuleManager::getInstance();
         $this->activatedControllerRouteContexts = new WeakMap();
@@ -235,9 +238,49 @@ final class Router
         $controllerMatch = $this->getControllerCandidateMatchData($activatedRouteContext, $request);
         $request->setHostParams($controllerMatch['host_params'] ?? []);
         $controller = $this->activateController($activatedRouteContext['controller'], $activatedRouteContext['module']);
-        $this->activatedControllerRouteContexts[$controller] = $activatedRouteContext;
+        $this->bindControllerMount($controller, $request, $activatedRouteContext);
 
         return $controller;
+    }
+
+    /** @param array{id: string, resolved_path: string} $mount */
+    private function bindControllerMount(object $controller, Request $request, array $mount): void
+    {
+        $this->activatedControllerRouteContexts[$controller] = [
+            'id' => $mount['id'],
+            'resolved_path' => $mount['resolved_path'],
+            'request' => $request,
+            'version' => $this->controllerManager->getGraphVersion(),
+        ];
+    }
+
+    /**
+     * Direct dispatch must use the same mount as normal controller activation.
+     * A controller constructed for another mount may have different dependencies.
+     */
+    private function ensureControllerMount(object $controller, Request $request): void
+    {
+        $bound = $this->activatedControllerRouteContexts[$controller] ?? null;
+        if ($bound !== null && $bound['request'] === $request
+            && $bound['version'] === $this->controllerManager->getGraphVersion()) {
+            return;
+        }
+        // Standalone handlers have no module graph. Once modules are
+        // registered, even the first direct dispatch must match a mount.
+        if ($bound === null && $this->controllerManager->getRootModuleRouteContextId() === null
+            && !$this->moduleManager->getModuleTokens()) {
+            return;
+        }
+
+        $this->controllerCandidateMatchCache = [];
+        $mount = $this->getActivatedControllerRouteContext($request);
+        if ($mount === null || $mount['controller']->getName() !== $controller::class
+            || ($bound !== null && $bound['id'] !== $mount['id'])) {
+            throw new NotFoundException($request->getPath());
+        }
+        $match = $this->getControllerCandidateMatchData($mount, $request);
+        $request->setHostParams($match['host_params'] ?? []);
+        $this->bindControllerMount($controller, $request, $mount);
     }
 
     /**
@@ -302,7 +345,36 @@ final class Router
             }
         }
 
+        if ($bestMatch !== null) {
+            $this->assertUnambiguousGuardScope($bestMatch, $request);
+        }
         return $bestMatch;
+    }
+
+    /**
+     * Different host or path templates can tie on the same request. Refuse a
+     * conflicting policy on an equally specific mount of the selected controller.
+     * @param array{id: string, module: string, controller: ReflectionClass<object>, local_path: string, resolved_path: string, hosts: array<int, string>, host_groups: array<int, array<int, string>>} $selected
+     */
+    private function assertUnambiguousGuardScope(array $selected, Request $request): void
+    {
+        $class = $selected['controller']->getName();
+        $mounts = $this->controllerManager->getControllerRouteContexts($class);
+        if (count($mounts) < 2) {
+            return;
+        }
+        $policy = $this->controllerManager->getControllerGuardScope($selected['id']);
+        $best = $this->getControllerCandidateMatchData($selected, $request);
+        foreach ($mounts as $mount) {
+            if ($this->controllerManager->getControllerGuardScope($mount['id'])->key === $policy->key) {
+                continue;
+            }
+            $other = $this->getControllerCandidateMatchData($mount, $request);
+            if ($best !== null && $other !== null && !$this->isBetterRouteMatch($best, $other)
+                && !$this->isBetterRouteMatch($other, $best)) {
+                throw new ConfigurationException("Conflicting guard policies for overlapping mounts of $class.");
+            }
+        }
     }
 
     /**
@@ -1111,6 +1183,7 @@ final class Router
      */
     public function handleRequest(Request $request, object $controller): Response
     {
+        $this->ensureControllerMount($controller, $request);
         $handlers = $this->getControllerHandlers(controller: $controller);
         $activatedHandler = $this->getActivatedHandler(handlers: $handlers, controller: $controller, request: $request);
         $this->activeController = $controller;
@@ -1575,14 +1648,10 @@ final class Router
         $controllerReflection = new ReflectionClass($controller);
         $context = $this->createContext(class: $controllerReflection, handler: $activatedHandler);
 
-        # Consume controller guards
-        $this->consumeControllerGuards($controllerReflection, $controller, $context);
+        $this->consumeGuards($controllerReflection, $controller, $activatedHandler, $context);
 
         # Consume controller interceptors
         $controllerInterceptorCallHandlers = $this->consumeControllerInterceptors($controllerReflection, $context);
-
-        # Consume handler guards
-        $this->consumeHandlerGuards($activatedHandler, $context);
 
         # Consume handler interceptors
         $handlerInterceptorCallHandlers = [];
@@ -1646,49 +1715,35 @@ final class Router
     }
 
     /**
-     * Consumes the guards for the given controller.
-     *
-     * @param ReflectionClass $controllerReflection The reflection instance of the controller.
-     * @param object $controller The controller instance.
-     * @param ExecutionContext $context The execution context.
-     * @return void
-     * @throws ForbiddenException If the request is forbidden.
+     * Exemptions apply only to named outer guards, never to a guard declared
+     * on the same target as the exemption.
+     * @param ReflectionClass<object> $controllerReflection
      */
-    private function consumeControllerGuards(ReflectionClass $controllerReflection, object $controller, ExecutionContext $context): void
+    private function consumeGuards(
+        ReflectionClass $controllerReflection,
+        object $controller,
+        ReflectionMethod $handler,
+        ExecutionContext $context,
+    ): void
     {
-        $useGuardsAttributes = $controllerReflection->getAttributes(UseGuards::class);
-        if ($useGuardsAttributes) {
-            /** @var UseGuards $controllerUseGuardsInstance */
-            $controllerUseGuardsInstance = $useGuardsAttributes[0]->newInstance();
-
-            if (!$this->guardsConsumer->canActivate(guards: $controllerUseGuardsInstance->guards, context: $context)) {
-                if ($controller instanceof IOnGuard) {
-                    $controller->onGuard(context: $context);
-                } else {
-                    throw new $controllerUseGuardsInstance->exceptionClassName();
-                }
+        $handlerExemptions = ($handler->getAttributes(SkipGuards::class)[0] ?? null)?->newInstance()->guards ?? [];
+        $controllerExemptions = ($controllerReflection->getAttributes(SkipGuards::class)[0] ?? null)?->newInstance()->guards ?? [];
+        $exemptions = [...$controllerExemptions, ...$handlerExemptions];
+        foreach ($this->globalGuards as $registration) {
+            $this->guardsConsumer->enforce($registration, $context, $exemptions);
+        }
+        $mount = $this->activatedControllerRouteContexts[$controller] ?? null;
+        if ($mount !== null) {
+            $scope = $this->controllerManager->getControllerGuardScope($mount['id']);
+            foreach ($scope->declarations as $attribute) {
+                $this->guardsConsumer->enforce($attribute->newInstance(), $context, $exemptions);
             }
         }
-    }
-
-    /**
-     * Consumes the guards for the given handler.
-     *
-     * @param ReflectionMethod $activatedHandler The activated handler.
-     * @param ExecutionContext $context The execution context.
-     * @return void
-     */
-    private function consumeHandlerGuards(ReflectionMethod $activatedHandler, ExecutionContext $context): void
-    {
-        $useGuardsAttributes = $activatedHandler->getAttributes(UseGuards::class);
-
-        if ($useGuardsAttributes) {
-            /** @var UseGuards $handlerUseGuardsAttribute */
-            $handlerUseGuardsAttribute = $useGuardsAttributes[0]->newInstance();
-
-            if (!$this->guardsConsumer->canActivate(guards: $handlerUseGuardsAttribute->guards, context: $context)) {
-                throw new $handlerUseGuardsAttribute->exceptionClassName();
-            }
+        foreach ($controllerReflection->getAttributes(UseGuards::class) as $attribute) {
+            $this->guardsConsumer->enforce($attribute->newInstance(), $context, $handlerExemptions, $controller);
+        }
+        foreach ($handler->getAttributes(UseGuards::class) as $attribute) {
+            $this->guardsConsumer->enforce($attribute->newInstance(), $context);
         }
     }
 
@@ -1754,6 +1809,11 @@ final class Router
         }
 
         return $dependencies;
+    }
+
+    public function addGlobalGuards(UseGuards $registration): void
+    {
+        $this->globalGuards[] = $registration;
     }
 
     /**

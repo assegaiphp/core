@@ -2,14 +2,16 @@
 
 namespace Assegai\Core\Consumers;
 
+use Assegai\Core\Attributes\UseGuards;
 use Assegai\Core\Exceptions\Container\ContainerException;
 use Assegai\Core\Exceptions\GuardException;
 use Assegai\Core\ExecutionContext;
 use Assegai\Core\Injector;
 use Assegai\Core\Interfaces\ICanActivate;
+use Assegai\Core\Interfaces\IOnGuard;
+use Assegai\Core\Runtimes\RuntimeContext;
 use ReflectionClass;
 use ReflectionException;
-use ReflectionUnionType;
 
 /**
  * Consumes guards.
@@ -26,7 +28,7 @@ final class GuardsConsumer
   /**
    * Constructs a new GuardsConsumer instance.
    */
-  private final function __construct()
+  public function __construct(private readonly ?Injector $injector = null)
   {
   }
 
@@ -37,18 +39,37 @@ final class GuardsConsumer
    */
   public static function getInstance(): self
   {
-    if (! self::$instance)
-    {
-      self::$instance = new self();
-    }
+    return self::$instance ??= new self();
+  }
 
-    return self::$instance;
+  /** @param list<string> $exemptions */
+  public function enforce(
+    UseGuards $registration,
+    ExecutionContext $context,
+    array $exemptions = [],
+    ?object $controller = null,
+  ): void
+  {
+    $guards = $registration->guards;
+    if ($exemptions) {
+      $guards = array_filter($guards, static function (string|ICanActivate $guard) use ($exemptions): bool {
+        $name = is_string($guard) ? $guard : $guard::class;
+        return !in_array(strtolower(ltrim($name, '\\')), $exemptions, true);
+      });
+    }
+    if ($this->canActivate($guards, $context)) {
+      return;
+    }
+    if ($controller instanceof IOnGuard) {
+      $controller->onGuard($context);
+    }
+    throw new $registration->exceptionClassName();
   }
 
   /**
    * Determines if all guards can activate.
    *
-   * @param array<int, ICanActivate|string|array> $guards The guards.
+   * @param array<array-key, mixed> $guards The guards.
    * @param ExecutionContext $context The execution context.
    * @return bool True if all guards can activate, false otherwise.
    * @throws ContainerException
@@ -57,8 +78,21 @@ final class GuardsConsumer
    */
   public function canActivate(array $guards, ExecutionContext $context): bool
   {
-    foreach ($this->resolveGuards($guards) as $guard) {
-      if (!$guard->canActivate(context: $context)) {
+    foreach ($guards as $guard) {
+      if (is_array($guard)) {
+        if (!$this->canActivate($guard, $context)) {
+          return false;
+        }
+        continue;
+      }
+
+      if (is_string($guard)) {
+        $guard = $this->resolveGuard($guard);
+      }
+      if (!$guard instanceof ICanActivate) {
+        throw new GuardException(message: 'Invalid guard type');
+      }
+      if (!$guard->canActivate($context)) {
         return false;
       }
     }
@@ -67,40 +101,6 @@ final class GuardsConsumer
   }
 
   /**
-   * @param array<int, ICanActivate|string|array> $guards
-   * @return array<int, ICanActivate>
-   * @throws ContainerException
-   * @throws GuardException
-   * @throws ReflectionException
-   */
-  private function resolveGuards(array $guards): array
-  {
-    $resolvedGuards = [];
-
-    foreach ($guards as $guard) {
-      if (is_array($guard)) {
-        $resolvedGuards = [...$resolvedGuards, ...$this->resolveGuards($guard)];
-        continue;
-      }
-
-      if ($guard instanceof ICanActivate) {
-        $resolvedGuards[] = $guard;
-        continue;
-      }
-
-      if (is_string($guard)) {
-        $resolvedGuards[] = $this->resolveGuard($guard);
-        continue;
-      }
-
-      throw new GuardException(message: 'Invalid guard type');
-    }
-
-    return $resolvedGuards;
-  }
-
-  /**
-   * @param class-string<ICanActivate> $guardClass
    * @return ICanActivate
    * @throws ContainerException
    * @throws GuardException
@@ -108,50 +108,20 @@ final class GuardsConsumer
    */
   private function resolveGuard(string $guardClass): ICanActivate
   {
-    $injector = Injector::getInstance();
-
-    try {
-      $resolved = $injector->resolve($guardClass);
-
-      if ($resolved instanceof ICanActivate) {
-        return $resolved;
+    $injector = $this->injector ?? Injector::getInstance();
+    $reflection = class_exists($guardClass) ? new ReflectionClass($guardClass) : null;
+    if ($reflection && $injector->isNotInjectable($reflection)
+      && !$injector->has($guardClass) && RuntimeContext::get($guardClass) === null) {
+      // Plain guard classes still use the application's normal constructor
+      // resolution. An injectable's failed resolution must never be retried
+      // with a different set of dependency visibility rules.
+      if (!$reflection->isInstantiable() || !$reflection->implementsInterface(ICanActivate::class)) {
+        throw new GuardException(message: "$guardClass must be an instantiable guard");
       }
-    } catch (ContainerException) {
-      // Fall back to direct construction for simple guard classes.
+      $instance = $injector->instantiate($reflection);
+    } else {
+      $instance = $injector->resolve($guardClass);
     }
-
-    $reflectionClass = new ReflectionClass($guardClass);
-
-    if (!$reflectionClass->isInstantiable()) {
-      throw new GuardException(message: "$guardClass is not instantiable");
-    }
-
-    $constructor = $reflectionClass->getConstructor();
-
-    if (!$constructor || !$constructor->getParameters()) {
-      $instance = $reflectionClass->newInstance();
-
-      if ($instance instanceof ICanActivate) {
-        return $instance;
-      }
-
-      throw new GuardException(message: "$guardClass must implement ICanActivate");
-    }
-
-    $dependencies = [];
-
-    foreach ($constructor->getParameters() as $parameter) {
-      $type = $parameter->getType();
-
-      if (!$type || $type instanceof ReflectionUnionType || $type->isBuiltin()) {
-        $dependencies[] = $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null;
-        continue;
-      }
-
-      $dependencies[] = $injector->resolve($type->getName());
-    }
-
-    $instance = $reflectionClass->newInstanceArgs($dependencies);
 
     if (!$instance instanceof ICanActivate) {
       throw new GuardException(message: "$guardClass must implement ICanActivate");

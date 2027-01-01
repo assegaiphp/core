@@ -6,15 +6,20 @@ use Assegai\Core\Exceptions\GuardException;
 use Assegai\Core\Exceptions\Http\ForbiddenException;
 use Assegai\Core\Interfaces\ICanActivate;
 use Attribute;
+use ReflectionClass;
+use Throwable;
 
 /**
- * An attribute that specifies which Guards to use when determining whether an endpoint can be activated.
+ * Requires all listed guards on a module, controller or handler. Module and
+ * mounting-controller declarations also protect imported routes by default.
  */
 #[Attribute]
 class UseGuards
 {
   /** @var array<int, ICanActivate|string> */
   public readonly array $guards;
+  /** @var class-string<Throwable> */
+  public readonly string $exceptionClassName;
 
   /**
    * @param array<int, ICanActivate|string|array<int, ICanActivate|string>>|ICanActivate|string $guard
@@ -22,9 +27,18 @@ class UseGuards
    */
   public function __construct(
     protected readonly array|ICanActivate|string $guard,
-    public readonly string $exceptionClassName = ForbiddenException::class
+    string $exceptionClassName = ForbiddenException::class,
+    public readonly bool $cascade = true,
   )
   {
+    if (!is_a($exceptionClassName, Throwable::class, true)) {
+      throw new GuardException('The guard denial class must implement Throwable.');
+    }
+    $exception = new ReflectionClass($exceptionClassName);
+    if (!$exception->isInstantiable() || $exception->getConstructor()?->getNumberOfRequiredParameters() > 0) {
+      throw new GuardException('The guard denial class must be constructible without arguments.');
+    }
+    $this->exceptionClassName = $exceptionClassName;
     $this->guards = $this->normalizeGuards($this->guard);
   }
 
